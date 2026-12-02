@@ -1,0 +1,72 @@
+import { relationalStore } from '@kit.ArkData';
+import { BookmarkItem } from '../model/Bookmark';
+
+export class BookmarkRepository {
+  private store: relationalStore.RdbStore;
+
+  constructor(store: relationalStore.RdbStore) {
+    this.store = store;
+  }
+
+  async list(): Promise<BookmarkItem[]> {
+    const resultSet = await this.store.querySql(
+      'SELECT bm.id, bm.book_id, bm.chapter, bm.verse, b.name, substr(v.text, 1, 30), length(v.text), ' +
+      'bm.created_at, v.text ' +
+      'FROM bookmarks bm ' +
+      'JOIN books b ON b.id = bm.book_id ' +
+      'LEFT JOIN verses v ON v.book_id = bm.book_id AND v.chapter = bm.chapter AND v.verse = bm.verse ' +
+      'ORDER BY bm.created_at DESC, bm.id DESC');
+    const items: BookmarkItem[] = [];
+    try {
+      while (resultSet.goToNextRow()) {
+        const previewText = resultSet.isColumnNull(5) ? '' : resultSet.getString(5);
+        const textLength = resultSet.isColumnNull(6) ? 0 : resultSet.getLong(6);
+        const text = resultSet.isColumnNull(8) ? '' : resultSet.getString(8);
+        const item: BookmarkItem = {
+          id: resultSet.getLong(0),
+          bookId: resultSet.getLong(1),
+          chapter: resultSet.getLong(2),
+          verse: resultSet.getLong(3),
+          bookName: resultSet.getString(4),
+          preview: textLength > 30 ? `${previewText}…` : previewText,
+          text: text,
+          hasMore: textLength > 30,
+          createdAt: resultSet.getLong(7)
+        };
+        items.push(item);
+      }
+    } finally {
+      resultSet.close();
+    }
+    return items;
+  }
+
+  async getVerseNumbers(bookId: number, chapter: number): Promise<number[]> {
+    const resultSet = await this.store.querySql(
+      'SELECT verse FROM bookmarks WHERE book_id = ? AND chapter = ? ORDER BY verse', [bookId, chapter]);
+    const verses: number[] = [];
+    try {
+      while (resultSet.goToNextRow()) {
+        verses.push(resultSet.getLong(0));
+      }
+    } finally {
+      resultSet.close();
+    }
+    return verses;
+  }
+
+  async add(bookId: number, chapter: number, verse: number): Promise<void> {
+    await this.store.executeSql(
+      'INSERT OR IGNORE INTO bookmarks (book_id, chapter, verse, created_at) VALUES (?, ?, ?, ?)',
+      [bookId, chapter, verse, Date.now()]);
+  }
+
+  async remove(bookId: number, chapter: number, verse: number): Promise<void> {
+    await this.store.executeSql(
+      'DELETE FROM bookmarks WHERE book_id = ? AND chapter = ? AND verse = ?', [bookId, chapter, verse]);
+  }
+
+  async removeById(id: number): Promise<void> {
+    await this.store.executeSql('DELETE FROM bookmarks WHERE id = ?', [id]);
+  }
+}

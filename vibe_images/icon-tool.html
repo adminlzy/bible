@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+  canvas { display: block; }
+  body.preview { background: #ececec; }
+</style>
+</head>
+<body>
+<script>
+const FG_SRC = './bible-icon-fg-raw_1796195633325_90ead6c0.png';
+const BG_SRC = './bible-icon-bg_1796195650627_861aabf6.png';
+const SIZE = 1024;
+const FG_SCALE = 0.9;
+
+function load(src) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = rej;
+    img.src = src;
+  });
+}
+
+function clamp(v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+
+function smoothstep(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
+
+// Remove flat magenta (#FF00FF) background, unmatting the known backdrop color.
+function keyMagenta(data) {
+  const T0 = 55, T1 = 165;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    const d = Math.sqrt((r - 255) ** 2 + g * g + (b - 255) ** 2);
+    const a = smoothstep((d - T0) / (T1 - T0));
+    if (a > 0) {
+      const ur = (r - (1 - a) * 255) / a;
+      const ug = g / a;
+      const ub = (b - (1 - a) * 255) / a;
+      data[i] = clamp(ur);
+      data[i + 1] = clamp(ug);
+      data[i + 2] = clamp(ub);
+    }
+    data[i + 3] = Math.round(a * data[i + 3]);
+  }
+}
+
+let keyedFgCanvas = null;
+
+async function buildForeground() {
+  if (keyedFgCanvas) return keyedFgCanvas;
+  const img = await load(FG_SRC);
+  const c = document.createElement('canvas');
+  c.width = c.height = SIZE;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, SIZE, SIZE);
+  const id = ctx.getImageData(0, 0, SIZE, SIZE);
+  keyMagenta(id.data);
+  ctx.putImageData(id, 0, 0);
+  keyedFgCanvas = c;
+  return c;
+}
+
+function drawScaledFg(ctx, fg) {
+  const off = (SIZE - SIZE * FG_SCALE) / 2;
+  ctx.drawImage(fg, off, off, SIZE * FG_SCALE, SIZE * FG_SCALE);
+}
+
+async function buildFinal() {
+  const bgImg = await load(BG_SRC);
+  const fg = await buildForeground();
+  const c = document.createElement('canvas');
+  c.width = c.height = SIZE;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(bgImg, 0, 0, SIZE, SIZE);
+  drawScaledFg(ctx, fg);
+  return c;
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawMasked(ctx, srcCanvas, x, y, size, radiusRatio) {
+  ctx.save();
+  roundRectPath(ctx, x, y, size, size, size * radiusRatio);
+  ctx.clip();
+  ctx.drawImage(srcCanvas, x, y, size, size);
+  ctx.restore();
+}
+
+async function main() {
+  const mode = new URLSearchParams(location.search).get('mode') || 'final';
+  if (mode === 'fg') {
+    const fg = await buildForeground();
+    const c = document.createElement('canvas');
+    c.width = c.height = SIZE;
+    const ctx = c.getContext('2d');
+    drawScaledFg(ctx, fg);
+    document.body.appendChild(c);
+  } else if (mode === 'final') {
+    const final = await buildFinal();
+    document.body.appendChild(final);
+  } else if (mode === 'start') {
+    const final = await buildFinal();
+    const c = document.createElement('canvas');
+    c.width = c.height = 152;
+    const ctx = c.getContext('2d');
+    roundRectPath(ctx, 0, 0, 152, 152, 34);
+    ctx.clip();
+    ctx.drawImage(final, 0, 0, 152, 152);
+    document.body.appendChild(c);
+  } else if (mode === 'preview') {
+    document.body.classList.add('preview');
+    const final = await buildFinal();
+    const widths = [360, 256, 144, 96, 72];
+    const c = document.createElement('canvas');
+    c.width = 1400;
+    c.height = 460;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ececec';
+    ctx.fillRect(0, 0, c.width, c.height);
+    let x = 40;
+    for (const w of widths) {
+      const y = 50;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.18)';
+      ctx.shadowBlur = 18;
+      ctx.shadowOffsetY = 6;
+      drawMasked(ctx, final, x, y, w, w >= 144 ? 0.225 : 0.225);
+      ctx.restore();
+      ctx.fillStyle = '#666';
+      ctx.font = '20px -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(w + 'px', x + w / 2, y + w + 34);
+      x += w + 40;
+    }
+    document.body.appendChild(c);
+  }
+  document.title = 'ready-' + mode;
+}
+main();
+</script>
+</body>
+</html>

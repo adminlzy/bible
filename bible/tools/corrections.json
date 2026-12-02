@@ -1,0 +1,32 @@
+{
+  "//": "Declarative corrections applied at build time. Each rule keeps the source text byte-identical except for the documented structural fix.",
+  "move_verse": [
+    {
+      "reason": "open-bibles 将标准 代上22:1 编入 21:31 并整体错位一节；BSS(Unbound)/eBible 均为 21 章 30 节、22:1=「大卫说…」。",
+      "from": "1CH.21.31",
+      "to_book": "1CH",
+      "to_chapter": 22,
+      "insert_at": 1
+    }
+  ],
+  "text_replacements": [
+    {
+      "reason": "源文件句末标点重复（家。。）",
+      "ref": "MRK.3.27",
+      "old": "家。。",
+      "new": "家。"
+    },
+    {
+      "reason": "源文件句中逗号重复（心里，，）",
+      "ref": "COL.3.16",
+      "old": "心里，，",
+      "new": "心里，"
+    },
+    {
+      "reason": "源文件此处误用「她玛」，BSS(Unbound) 经典本为「他玛」；全书其余 61 处均作他玛。",
+      "ref": "1CH.3.9",
+      "old": "她玛",
+      "new": "他玛"
+    }
+  ]
+}

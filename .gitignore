@@ -1,0 +1,19 @@
+.DS_Store
+*.log
+
+# HarmonyOS build outputs and caches
+bible/entry/build/
+bible/build/
+bible/.hvigor/
+**/.preview/
+*.hap
+*.app
+
+# Dependencies and machine-specific config
+bible/oh_modules/
+bible/local.properties
+bible/.sign/
+
+# IDE
+.idea/
+*.iml
