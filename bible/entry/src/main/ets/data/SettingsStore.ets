@@ -13,6 +13,7 @@ const DEFAULT_IMMERSIVE = false;
 const DEFAULT_PINYIN = false;
 const DEFAULT_BOOKS_GRID = false;
 const DEFAULT_BOOKS_PINYIN = false;
+const DEFAULT_TTS_AUTO_NEXT = true;
 const MIN_FONT_SIZE = 12;
 const MAX_FONT_SIZE = 32;
 const LINE_HEIGHTS: number[] = [1.2, 1.5, 1.8];
@@ -26,6 +27,7 @@ export class SettingsStore {
   static readonly KEY_PINYIN: string = 'settings.pinyin';
   static readonly KEY_BOOKS_GRID: string = 'books.grid';
   static readonly KEY_BOOKS_PINYIN: string = 'books.pinyin';
+  static readonly KEY_TTS_AUTO_NEXT: string = 'settings.tts.autoNext';
 
   static ensureDefaults(): void {
     AppStorage.setOrCreate(SettingsStore.KEY_FONT_SIZE, DEFAULT_FONT_SIZE);
@@ -35,6 +37,7 @@ export class SettingsStore {
     AppStorage.setOrCreate(SettingsStore.KEY_PINYIN, DEFAULT_PINYIN);
     AppStorage.setOrCreate(SettingsStore.KEY_BOOKS_GRID, DEFAULT_BOOKS_GRID);
     AppStorage.setOrCreate(SettingsStore.KEY_BOOKS_PINYIN, DEFAULT_BOOKS_PINYIN);
+    AppStorage.setOrCreate(SettingsStore.KEY_TTS_AUTO_NEXT, DEFAULT_TTS_AUTO_NEXT);
   }
 
   static async init(context: common.Context): Promise<void> {
@@ -47,6 +50,7 @@ export class SettingsStore {
       const pinyinOn = store.getSync(SettingsStore.KEY_PINYIN, DEFAULT_PINYIN) as boolean;
       const booksGrid = store.getSync(SettingsStore.KEY_BOOKS_GRID, DEFAULT_BOOKS_GRID) as boolean;
       const booksPinyin = store.getSync(SettingsStore.KEY_BOOKS_PINYIN, DEFAULT_BOOKS_PINYIN) as boolean;
+      const ttsAutoNext = store.getSync(SettingsStore.KEY_TTS_AUTO_NEXT, DEFAULT_TTS_AUTO_NEXT) as boolean;
       AppStorage.setOrCreate(SettingsStore.KEY_FONT_SIZE, SettingsStore.normalizeFontSize(fontSize));
       AppStorage.setOrCreate(SettingsStore.KEY_LINE_HEIGHT, SettingsStore.normalizeLineHeight(lineHeight));
       AppStorage.setOrCreate(SettingsStore.KEY_THEME, SettingsStore.normalizeTheme(theme));
@@ -54,6 +58,7 @@ export class SettingsStore {
       AppStorage.setOrCreate(SettingsStore.KEY_PINYIN, pinyinOn === true);
       AppStorage.setOrCreate(SettingsStore.KEY_BOOKS_GRID, booksGrid === true);
       AppStorage.setOrCreate(SettingsStore.KEY_BOOKS_PINYIN, booksPinyin === true);
+      AppStorage.setOrCreate(SettingsStore.KEY_TTS_AUTO_NEXT, ttsAutoNext !== false);
     } catch (e) {
       const err = e as Error;
       hilog.error(DOMAIN, TAG, 'init failed: %{public}s', err.message);

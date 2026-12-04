@@ -160,7 +160,7 @@ bible/
 - **按节跳转停靠**：Swiper 子页以 `pageGeneration` 为 key，相邻章预取完成会重建列表并复位滚动；为此在跳转后保留 1.5s 的 `jumpVerse` 锚点，在 0/120/300ms 重试 `scrollToIndex`，并在后续 `updateSlotVerses` 中再次重试，确保书签/搜索/阅读位置按节跳转真正停在目标节（GIF 证据见验收记录）。
 - **书签/搜索/设置**：书签统一由 `BookmarkCard` 渲染（首页 compact 2 行 / 书签页 3 行 + 删除）；查询同时取完整经文，预览仍限 30 字，仅当预览被截断时显示「展开」，展开后切换为全文并移除行数上限、按内容自然撑高卡片，「收起」恢复预览；条数 + 相对日期（刚刚/N 分钟前/今天/昨天/M月D日/跨年日期）；搜索框阴影卡 + 最近搜索（preferences 键值对最多 8 条，去重置顶、可清空；提交/跳转时记录）+ 结果与引用阴影卡；设置按「阅读/外观/关于」分组，标题在卡外，chip 选中 accent、未选中 surface + 发丝描边。
 - **大屏分栏**：阅读页根容器监听 `onAreaChange`，宽 ≥840vp 时以 `Row` 渲染 288vp 侧栏 + 正文；侧栏头部可切换书卷（半模态书卷列表，选中后打开该书上次阅读章），章节列表标「在读」（圆角选中底）并自动滚动居中；工具栏「目录」在大屏开合侧栏，手机仍推入目录页；底栏 5 图标在宽屏收敛到 720vp 列内居中，避免铺满宽屏。
-- **可测性**：关键控件补 `id`（searchBtn/settingsBtn/prevChapter/…、pinyinToggle/immersiveToggle、fontPlus/fontMinus、sideBookRow），冒烟脚本按 id 定位；工具栏显隐单独两条断言（共 77 项）；新增 titleBookBtn/titleChapterBtn/verseSelectToggle/chapterStepBack、testamentOtBtn/testamentNtBtn 供标题跳转、小节开关、返回章目录与新旧约快速定位断言；新增 homeResumeCard/homeSearchEntry/homeCatalogBtn/homeBookmarksAll 供首页入口、继续阅读刷新、搜索与返回路径断言；新增 bookViewToggle/bookTile-<id>/booksPinyinSortBtn/pinyinLetter-<letter> 供书卷列表/栅格切换、拼音排序与字母定位断言；搜索页断言兼容「最近搜索」空查询态。
+- **可测性**：关键控件补 `id`（searchBtn/settingsBtn/prevChapter/…、pinyinToggle/immersiveToggle、fontPlus/fontMinus、sideBookRow），冒烟脚本按 id 定位；工具栏显隐单独两条断言（当前共 113 项，含朗读专项）；新增 titleBookBtn/titleChapterBtn/verseSelectToggle/chapterStepBack、testamentOtBtn/testamentNtBtn 供标题跳转、小节开关、返回章目录与新旧约快速定位断言；新增 homeResumeCard/homeSearchEntry/homeCatalogBtn/homeBookmarksAll 供首页入口、继续阅读刷新、搜索与返回路径断言；新增 bookViewToggle/bookTile-<id>/booksPinyinSortBtn/pinyinLetter-<letter> 供书卷列表/栅格切换、拼音排序与字母定位断言；搜索页断言兼容「最近搜索」空查询态。
 
 ## 5. 阶段任务拆解
 
@@ -205,8 +205,9 @@ bible/
 | M1 数据与阅读核心 | 已完成 | 数据源锁定与建库、首启/升级/失败重试、Navigation、书卷/章网格、阅读页、三页翻章与边界提示全部落地；smoke 回归 + 10 章逐字校验通过 |
 | M2 体验闭环 | 已完成 | 设置持久化（字号/行距/主题/沉浸/拼音）、三主题 + 系统深浅色联动（含系统栏与原生标题栏随主题变色）、进度记忆、书签、拼音逐字注音（schema v2，升级保留书签与进度）、断点适配（720vp 限宽 + GridRow sm/md/lg；≥840vp 阅读页目录侧栏 + 正文分栏） |
 | M3 打磨与发布准备 | 代码范围已完成 | 全文搜索 + 引用跳转、无障碍语义、沉浸模式、拼音注音、界面主流化与高端化（暖纸色板/柔光卡片/按压态、首页继续阅读卡、章页内节号两级网格（替代旧按节定位）、顶栏标题分段跳转、章节目录小节选择开关、书卷页新旧约快速定位、最近搜索、书签相对日期、设置分组、图标栏/轻点显隐/Aa 半模态）、按节跳转停靠锚点、平板 2880×1920 横屏与 1920×2880 竖屏实测（侧栏分栏/底栏 720 居中/章页内节号网格 720 居中）、冷启动 90–113ms、HAP 8.8MB（含拼音库 8.8MB）；剩余为外部依赖（上架资质、正式签名、平板真机四形态截图、TalkBack 真机走查） |
+| M4 朗读（增量，2026-12-02） | 已完成（模拟器验收） | 系统离线 TTS（聆小珊女声）、顶栏入口 + 迷你播放条、逐节连播与当前节高亮滚动、章末自动续章、暂停/继续（同节重读）、上一节/下一节、长按「从此节朗读」、设置「连续朗读下一章」持久化、朗读期间常亮；回调乱序守卫、会话失效与多阅读页宿主栈；冒烟增至 113 项（debug/release 全过，2 项 SKIP 需真机）；范围与取舍见 [reading-feature-plan.md](./reading-feature-plan.md)，证据见 [acceptance.md](./acceptance.md) #26 |
 
-回归命令与证据见 [acceptance.md](./acceptance.md)；数据对比见 [data-source-comparison.md](./data-source-comparison.md)。
+M4 为 2026-12-02 追加的 v1.1 增量，不在上表 15–18 人日 MVP 合计内。回归命令与证据见 [acceptance.md](./acceptance.md)；数据对比见 [data-source-comparison.md](./data-source-comparison.md)。
 
 ## 6. 风险与预案
 

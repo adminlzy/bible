@@ -10,9 +10,12 @@ import { BookmarkRepository } from '../data/BookmarkRepository';
 import { ensureDatabase } from '../data/Database';
 import { ProgressStore, ReadingPosition } from '../data/ProgressStore';
 import { SettingsStore } from '../data/SettingsStore';
+import { TtsPlayer } from '../data/TtsPlayer';
 import { Book } from '../model/Book';
+import { ChapterTarget, idleSnapshot, PlaybackHost, PlaybackSnapshot, TtsState } from '../model/PlaybackState';
 import { ChaptersParams } from '../model/RouteParams';
 import { Verse } from '../model/Verse';
+import { PlaybackBar } from './PlaybackBar';
 import { RubyText } from './RubyText';
 
 const DOMAIN = 0x0000;
@@ -68,6 +71,8 @@ export struct ReaderView {
   @State sidebarOpen: boolean = true;
   @State bookSheet: boolean = false;
   @State currentVerse: number = 0;
+  @State snapshot: PlaybackSnapshot = idleSnapshot();
+  @State speakingVerse: number = 0;
   private sideScroller: Scroller = new Scroller();
 
   private touchStartX: number = 0;
@@ -86,20 +91,60 @@ export struct ReaderView {
   private highlightTimer: number = -1;
   private jumpVerse: number = 0;
   private jumpClearTimer: number = -1;
+  private player: TtsPlayer = TtsPlayer.instance();
+  private host: PlaybackHost | undefined = undefined;
+  private autoDriven: boolean = false;
+  private autoDrivenTimer: number = -1;
+  private autoTarget: ChapterRef | undefined = undefined;
+  private speakingScrolledVerse: number = 0;
+  private keepScreenOnState: boolean = false;
 
   aboutToAppear(): void {
     this.currentBookId = this.bookId;
     this.currentChapter = this.chapter;
     this.pendingVerse = this.verse;
+    const host = new PlaybackHost();
+    host.centerVerses = (): Verse[] => this.centerVerses();
+    host.visibleVerse = (): number => this.currentVerse;
+    host.nextChapterTarget = (): ChapterTarget | undefined => this.nextChapterTarget();
+    host.onSpeakingVerse = (bookId: number, chapter: number, verse: number): void => {
+      this.onSpeakingVerse(bookId, chapter, verse);
+    };
+    host.onSnapshot = (snapshot: PlaybackSnapshot): void => {
+      this.onSnapshot(snapshot);
+    };
+    host.onAutoAdvance = (bookId: number, chapter: number): void => {
+      this.onAutoAdvance(bookId, chapter);
+    };
+    host.onToast = (message: string): void => {
+      this.toast(message);
+    };
+    this.host = host;
+    hilog.info(DOMAIN, 'ReaderView', 'mount %{public}d:%{public}d', this.bookId, this.chapter);
+    // 新阅读页挂载：若仍有旧会话在播（另一阅读页未被销毁），立即作废，避免幽灵音频
+    this.player.bindHost(host);
     this.load();
   }
 
   aboutToDisappear(): void {
+    hilog.info(DOMAIN, 'ReaderView', 'unmount %{public}d:%{public}d', this.currentBookId, this.currentChapter);
     if (this.progressTimer !== -1) {
       clearTimeout(this.progressTimer);
       this.progressTimer = -1;
     }
     this.clearJumpAnchor();
+    if (this.autoDrivenTimer !== -1) {
+      clearTimeout(this.autoDrivenTimer);
+      this.autoDrivenTimer = -1;
+    }
+    this.autoDriven = false;
+    this.autoTarget = undefined;
+    this.applyKeepScreenOn(false);
+    const host = this.host;
+    if (host !== undefined) {
+      this.player.detachHost(host);
+      this.host = undefined;
+    }
     this.flushProgress();
     // 回到首页时刷新「继续阅读」卡片
     AppStorage.setOrCreate('home.refresh', Date.now());
@@ -183,6 +228,10 @@ export struct ReaderView {
   }
 
   applyChapter(ref: ChapterRef, initial: boolean): void {
+    // 手动切章即停；自动跨章（autoDriven）保留播放意图
+    if (!initial && !this.autoDriven) {
+      this.stopPlayback('chapter');
+    }
     this.flushProgress();
     this.clearJumpAnchor();
     this.currentVerse = 0;
@@ -265,6 +314,10 @@ export struct ReaderView {
       this.scheduleJumpScroll(CENTER);
     }
     this.scheduleScroll(position, verses);
+    if (position === CENTER) {
+      // 自动跨章时下一章槽若仍在加载，等这里就绪后续播
+      this.player.onChapterReady(ref.bookId, ref.chapter, verses);
+    }
   }
 
   setSlotError(ref: ChapterRef, message: string): void {
@@ -383,6 +436,10 @@ export struct ReaderView {
       return;
     }
     const target = this.slots[index];
+    // 自动跨章窗口内只豁免目标章本身；用户滑向其它章仍应立即停播
+    if (target === undefined || !this.isAutoTarget(target.bookId, target.chapter)) {
+      this.stopPlayback('swipe');
+    }
     if (target === undefined) {
       this.swiperController.changeIndex(CENTER, false);
       return;
@@ -421,6 +478,7 @@ export struct ReaderView {
     if (chapter === this.currentChapter) {
       return;
     }
+    this.stopPlayback('manual');
     this.applyChapter(this.refOf(this.currentBookId, chapter), false);
   }
 
@@ -437,6 +495,7 @@ export struct ReaderView {
         hilog.warn(DOMAIN, 'ReaderView', 'read last chapter failed: %{public}s', err.message);
       }
     }
+    this.stopPlayback('manual');
     this.applyChapter(this.refOf(book.id, chapter), false);
   }
 
@@ -465,6 +524,7 @@ export struct ReaderView {
       this.toast(delta < 0 ? '已经是全书第一章' : '已经是全书最后一章');
       return;
     }
+    this.stopPlayback('manual');
     this.applyChapter(ref, false);
   }
 
@@ -477,6 +537,14 @@ export struct ReaderView {
       this.highlightTimer = -1;
       this.highlightVerse = 0;
     }, 2500);
+  }
+
+  /** 节高亮优先级：朗读节 speakingVerse > 跳转闪烁 highlightVerse。 */
+  centerHighlight(item: Verse): boolean {
+    if (this.speakingVerse > 0) {
+      return item.verse === this.speakingVerse;
+    }
+    return item.verse === this.highlightVerse;
   }
 
   copyVerse(item: Verse): void {
@@ -598,7 +666,17 @@ export struct ReaderView {
     }
     this.cancelPendingProgress();
     this.pendingVerse = 0;
+    if (!this.isAutoTarget(ref.bookId, ref.chapter)) {
+      this.stopPlayback('external');
+    }
     this.applyChapter(ref, false);
+  }
+
+  /** 仅自动跨章本身触发的目标章事件可豁免“切章即停”，其余一律视为手动切章。 */
+  private isAutoTarget(bookId: number, chapter: number): boolean {
+    const target = this.autoTarget;
+    return this.autoDriven && target !== undefined &&
+      bookId === target.bookId && chapter === target.chapter;
   }
 
   onCenterScroll(slot: PageSlot, firstIndex: number): void {
@@ -682,6 +760,146 @@ export struct ReaderView {
     animateTo({ duration: 180, curve: Curve.EaseOut }, () => {
       this.chromeVisible = !this.chromeVisible;
     });
+  }
+
+  // ---------- 朗读（PlaybackHost 实现 + 入口动作） ----------
+
+  centerVerses(): Verse[] {
+    if (this.slots.length <= CENTER) {
+      return [];
+    }
+    const slot = this.slots[CENTER];
+    if (!slot.exists || slot.loading || slot.errorMsg !== '') {
+      return [];
+    }
+    return slot.verses;
+  }
+
+  nextChapterTarget(): ChapterTarget | undefined {
+    const ref = this.chapterAtOffset(this.currentBookId, this.currentChapter, 1);
+    if (ref === undefined) {
+      return undefined;
+    }
+    const target: ChapterTarget = { bookId: ref.bookId, chapter: ref.chapter };
+    return target;
+  }
+
+  onListenClick(): void {
+    // starting 阶段重复点击一律忽略（createEngine 实测 200–963 ms）
+    if (this.snapshot.state === TtsState.Starting) {
+      return;
+    }
+    if (this.snapshot.state === TtsState.Idle || this.snapshot.state === TtsState.Stopped) {
+      this.startPlayback(0);
+      return;
+    }
+    this.player.toggle();
+  }
+
+  startPlayback(startVerse: number): void {
+    this.speakingScrolledVerse = 0;
+    this.player.start(startVerse);
+  }
+
+  stopPlayback(reason: string): void {
+    this.player.stopFromHost(this.host, reason);
+  }
+
+  onSpeakingVerse(bookId: number, chapter: number, verse: number): void {
+    if (bookId !== this.currentBookId || chapter !== this.currentChapter) {
+      return;
+    }
+    this.speakingVerse = verse;
+    if (verse === this.speakingScrolledVerse) {
+      return;
+    }
+    const verses = this.centerVerses();
+    const index = verses.findIndex((item: Verse) => item.verse === verse);
+    if (index < 0) {
+      return;
+    }
+    this.speakingScrolledVerse = verse;
+    this.scrollToSpeaking(index, 0);
+  }
+
+  /** 仅节变更时最小滚动（ScrollAlign.AUTO），失败不影响播报。 */
+  private scrollToSpeaking(index: number, attempt: number): void {
+    try {
+      this.scrollers[CENTER].scrollToIndex(index, true, ScrollAlign.AUTO);
+    } catch (e) {
+      const err = e as Error;
+      hilog.warn(DOMAIN, 'ReaderView', 'speak scroll failed: %{public}s', err.message);
+      if (attempt < 1) {
+        setTimeout(() => {
+          this.scrollToSpeaking(index, attempt + 1);
+        }, 150);
+      }
+    }
+  }
+
+  onSnapshot(snapshot: PlaybackSnapshot): void {
+    this.snapshot = snapshot;
+    const highlighted = snapshot.state === TtsState.Starting || snapshot.state === TtsState.Playing ||
+      snapshot.state === TtsState.Paused;
+    if (!highlighted) {
+      this.speakingVerse = 0;
+      this.speakingScrolledVerse = 0;
+    }
+    this.applyKeepScreenOn(snapshot.state === TtsState.Starting || snapshot.state === TtsState.Playing);
+  }
+
+  onAutoAdvance(bookId: number, chapter: number): void {
+    this.beginAutoDriven(bookId, chapter);
+    this.applyChapter(this.refOf(bookId, chapter), false);
+    // 三页窗口通常已预载下一章：CENTER 槽 verses 就绪时直接续播，不等待加载事件
+    const verses = this.centerVerses();
+    if (verses.length > 0) {
+      this.player.onChapterReady(bookId, chapter, verses);
+    }
+    hilog.info(DOMAIN, 'ReaderView', 'auto advance to %{public}d:%{public}d preloaded=%{public}s',
+      bookId, chapter, verses.length > 0 ? 'yes' : 'no');
+  }
+
+  /** 自动跨章窗口：仅豁免目标章本身的程序化事件，其余手动切章照常停播。 */
+  private beginAutoDriven(bookId: number, chapter: number): void {
+    this.autoDriven = true;
+    this.autoTarget = this.refOf(bookId, chapter);
+    if (this.autoDrivenTimer !== -1) {
+      clearTimeout(this.autoDrivenTimer);
+    }
+    this.autoDrivenTimer = setTimeout(() => {
+      this.autoDrivenTimer = -1;
+      this.autoDriven = false;
+      this.autoTarget = undefined;
+    }, 800);
+  }
+
+  private applyKeepScreenOn(on: boolean): void {
+    if (this.keepScreenOnState === on) {
+      return;
+    }
+    this.keepScreenOnState = on;
+    try {
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      if (context === undefined) {
+        return;
+      }
+      context.windowStage.getMainWindowSync().setWindowKeepScreenOn(on).catch((e: Object) => {
+        const err = e as Error;
+        hilog.warn(DOMAIN, 'ReaderView', 'keepScreenOn failed: %{public}s', err.message);
+      });
+    } catch (e) {
+      const err = e as Error;
+      hilog.warn(DOMAIN, 'ReaderView', 'keepScreenOn failed: %{public}s', err.message);
+    }
+  }
+
+  private listenTint(): string {
+    const state = this.snapshot.state;
+    if (state === TtsState.Starting || state === TtsState.Playing || state === TtsState.Paused) {
+      return this.palette().accent;
+    }
+    return this.palette().secondaryText;
   }
 
   openReadingSheet(): void {
@@ -769,6 +987,23 @@ export struct ReaderView {
           this.ErrorView()
         } else {
           this.ChapterSwiper()
+          if (this.chromeVisible && this.snapshot.visible) {
+            PlaybackBar({
+              snapshot: this.snapshot,
+              onToggle: (): void => {
+                this.player.toggle();
+              },
+              onPrev: (): void => {
+                this.player.prevVerse();
+              },
+              onNext: (): void => {
+                this.player.nextVerse();
+              },
+              onClose: (): void => {
+                this.player.close();
+              }
+            })
+          }
           if (this.chromeVisible) {
             this.Toolbar()
           }
@@ -994,6 +1229,20 @@ export struct ReaderView {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
         Row() {
+          SymbolGlyph($r('sys.symbol.speaker_wave_2'))
+            .fontSize(21)
+            .fontColor([this.listenTint()])
+        }
+        .width(40)
+        .height(40)
+        .borderRadius(20)
+        .justifyContent(FlexAlign.Center)
+        .id('listenBtn')
+        .accessibilityText('朗读本章')
+        .onClick(() => {
+          this.onListenClick();
+        })
+        Row() {
           SymbolGlyph($r('sys.symbol.magnifyingglass'))
             .fontSize(21)
             .fontColor([this.palette().secondaryText])
@@ -1066,6 +1315,13 @@ export struct ReaderView {
       MenuItem({ content: this.isBookmarked(slot.bookId, slot.chapter, item.verse) ? '取消书签' : '添加书签' })
         .onClick(() => {
           this.toggleBookmark(slot.bookId, slot.chapter, item);
+        })
+      MenuItem({ content: '从此节朗读' })
+        .id('verseListenItem')
+        .onClick(() => {
+          if (slot.bookId === this.currentBookId && slot.chapter === this.currentChapter) {
+            this.startPlayback(item.verse);
+          }
         })
     }
   }
@@ -1147,7 +1403,7 @@ export struct ReaderView {
             .align(Alignment.TopStart)
             .accessibilityGroup(true)
             .accessibilityText(`第${item.verse}节 ${item.text}`)
-            .backgroundColor(position === CENTER && item.verse === this.highlightVerse ?
+            .backgroundColor(position === CENTER && this.centerHighlight(item) ?
               this.palette().highlight : Theme.TRANSPARENT)
           }, (item: Verse) => `${slot.bookId}-${slot.chapter}-${item.verse}`)
         }

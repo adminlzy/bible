@@ -18,6 +18,7 @@
 - 界面沉浸：根导航背景用 `expandSafeArea` 延伸至状态栏与底部导航区（只扩展绘制、不改布局），浅色/米黄/深色下均无底部白边
 - 拼音注音：全库逐字注音（上拼音下汉字），CustomSpan 按 1em 字格自绘、标点不错位、长音节自动微缩，字号/主题切换实时重绘；设置页与阅读页均可开关，持久化
 - 全文搜索 + 经文引用直达（如 `约3:16`、`诗篇 23`），LIKE 通配符已转义
+- 朗读：阅读页顶栏离线 TTS 入口；逐节连播、当前节高亮并自动滚动，章末可自动续下一章；迷你播放条支持暂停/继续（从当前节重读）、上一节/下一节、关闭；长按经文「从此节朗读」；设置页「朗读」分组（连续朗读下一章、音色/语速说明）；朗读期间屏幕常亮
 - 无障碍：关键控件语义标签、经文整行读屏、章号与书签/搜索结果的语义描述
 - 关于与署名：应用名 / 版本 / 经文版本 / 数据来源 / 许可 / 规模 / 隐私
 
@@ -56,7 +57,7 @@ python3 bible/tools/verify_chapters.py --source chi-cuv-simp.usfx.xml \
 # 拼音数据校验：全库 31,100 节逐字对齐、汉字全覆盖、专名抽检
 python3 bible/tools/verify_pinyin.py --db bible/entry/src/main/resources/rawfile/bible.db
 
-# 模拟器端到端冒烟（安装/首页/阅读/目录/翻章/书签/搜索/引用跳转/设置/拼音/沉浸/工具栏显隐/标题跳转/小节开关/长按菜单），77 项断言
+# 模拟器端到端冒烟（安装/首页/阅读/目录/翻章/书签/搜索/引用跳转/设置/拼音/沉浸/工具栏显隐/标题跳转/小节开关/长按菜单/朗读播放条），113 项断言
 # 多设备同时在线时用 HDC_TARGET=127.0.0.1:5555 指定目标
 python3 bible/tools/runtime_smoke.py \
   --hap bible/entry/build/default/outputs/default/entry-default-unsigned.hap
@@ -74,6 +75,8 @@ python3 bible/tools/runtime_smoke.py \
 
 - [需求分析](docs/requirements.md)
 - [实施计划](docs/implementation-plan.md)
+- [朗读功能 PRD](docs/reading-feature-plan.md)
+- [朗读技术预研](docs/reading-feature-feasibility.md)
 - [验收记录](docs/acceptance.md)
 
 ## 已知限制
@@ -82,4 +85,7 @@ python3 bible/tools/runtime_smoke.py \
 - 拼音为辅助注音：多音字与生僻专名已做人工覆盖，个别语境仍可能偏差
 - 长按为整节复制并弹出应用菜单，不提供系统级局部选词（避免选词浮层抢占长按菜单）
 - 平板横/竖屏已在平板模拟器实测；分屏/折叠等其余形态与 TalkBack 真机走查待发布前完成
+- 朗读使用系统离线 TTS（聆小珊女声），语速固定、暂不提供音色/语速切换：当前 SDK 的 `SpeakParams` 无 rate 参数，男声需联网下载
+- 后台/锁屏连续朗读为 P1 未实现（连续任务与权限未接入）；v1 以阅读页前台朗读为准，退后台不保证持续出声
+- 朗读音质、停顿与专名读音需真机走查；屏幕常亮 ≥60 s、错误注入降级路径同理待真机验证
 - 未配置正式签名与上架资质（外部依赖）

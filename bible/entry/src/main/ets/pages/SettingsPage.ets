@@ -45,6 +45,7 @@ export struct SettingsPage {
   @StorageLink('settings.theme') theme: string = 'system';
   @StorageLink('settings.immersive') immersive: boolean = false;
   @StorageLink('settings.pinyin') pinyinOn: boolean = false;
+  @StorageLink('settings.tts.autoNext') autoNext: boolean = true;
   @StorageProp('theme.isDark') isDark: boolean = false;
 
   private context: common.UIAbilityContext | undefined = undefined;
@@ -69,6 +70,11 @@ export struct SettingsPage {
   onPinyinChange(isOn: boolean): void {
     AppStorage.setOrCreate(SettingsStore.KEY_PINYIN, isOn);
     this.persist(SettingsStore.KEY_PINYIN, isOn);
+  }
+
+  onTtsAutoNextChange(isOn: boolean): void {
+    AppStorage.setOrCreate(SettingsStore.KEY_TTS_AUTO_NEXT, isOn);
+    this.persist(SettingsStore.KEY_TTS_AUTO_NEXT, isOn);
   }
 
   selectTheme(value: string): void {
@@ -254,6 +260,47 @@ export struct SettingsPage {
                   })
               }
               .width('100%')
+            }
+            .width('100%')
+            .padding(Theme.CARD_PADDING)
+            .borderRadius(16)
+            .backgroundColor(this.palette().surface)
+            .shadow(this.palette().cardShadow)
+          }
+          .width('100%')
+
+          // 朗读
+          Column() {
+            this.SectionTitle('朗读')
+            Column() {
+              Row() {
+                Column({ space: 2 }) {
+                  Text('连续朗读下一章')
+                    .fontSize(16)
+                    .fontColor(this.palette().text)
+                  Text('本章读完后自动进入下一章')
+                    .fontSize(12)
+                    .fontColor(this.palette().tertiaryText)
+                }
+                .alignItems(HorizontalAlign.Start)
+                Blank()
+                Toggle({ type: ToggleType.Switch, isOn: this.autoNext })
+                  .id('ttsAutoNextToggle')
+                  .selectedColor(this.palette().accent)
+                  .accessibilityText('连续朗读下一章开关')
+                  .onChange((isOn: boolean) => {
+                    this.onTtsAutoNextChange(isOn);
+                  })
+              }
+              .width('100%')
+              Divider()
+                .color(this.palette().divider)
+                .margin({ top: 12, bottom: 12 })
+              Text('音色 聆小珊（女声） · 语速 固定')
+                .fontSize(13)
+                .fontColor(this.palette().tertiaryText)
+                .width('100%')
+                .accessibilityText('音色 聆小珊，女声，语速固定')
             }
             .width('100%')
             .padding(Theme.CARD_PADDING)
