@@ -8,7 +8,7 @@ import { BibleRepository } from '../data/BibleRepository';
 import { ensureDatabase } from '../data/Database';
 import { ProgressStore, ReadingPosition } from '../data/ProgressStore';
 import { ReaderParams } from '../model/RouteParams';
-import { Verse } from '../model/Verse';
+import { isMergedPlaceholder, Verse } from '../model/Verse';
 
 const DOMAIN = 0x0000;
 // FR-7：内容最大宽度，平板/横屏下居中（章号网格内部同样限宽）
@@ -29,6 +29,7 @@ export struct ChaptersPage {
   @State verseSelectEnabled: boolean = true;
   @State pickingChapter: number = 0;
   @State pickerVerses: number[] = [];
+  @State pickerTargets: number[] = [];
   @State pickerLoading: boolean = false;
   @StorageLink('settings.theme') theme: string = 'system';
   @StorageProp('theme.isDark') isDark: boolean = false;
@@ -109,6 +110,7 @@ export struct ChaptersPage {
   openVerseGrid(chapter: number): void {
     this.pickingChapter = chapter;
     this.pickerVerses = [];
+    this.pickerTargets = [];
     this.pickerLoading = true;
     this.loadPickerVerses(chapter);
   }
@@ -116,6 +118,7 @@ export struct ChaptersPage {
   backToChapters(): void {
     this.pickingChapter = 0;
     this.pickerVerses = [];
+    this.pickerTargets = [];
     this.pickerLoading = false;
   }
 
@@ -129,16 +132,34 @@ export struct ChaptersPage {
         return;
       }
       const numbers: number[] = [];
+      const targets: number[] = [];
+      let lastVisible = 0;
       for (const verse of verses) {
         numbers.push(verse.verse);
+        if (isMergedPlaceholder(verse.text)) {
+          targets.push(lastVisible > 0 ? lastVisible : verse.verse);
+        } else {
+          lastVisible = verse.verse;
+          targets.push(verse.verse);
+        }
       }
       this.pickerVerses = numbers;
+      this.pickerTargets = targets;
       this.pickerLoading = false;
     }).catch((e: Object) => {
       const err = e as Error;
       hilog.error(DOMAIN, 'ChaptersPage', 'load verses failed: %{public}s', err.message);
       this.pickerLoading = false;
     });
+  }
+
+  /** 点选「并于上节」占位节时定位到上一可读节。 */
+  private resolvePickerTarget(verse: number): number {
+    const index = this.pickerVerses.indexOf(verse);
+    if (index < 0 || index >= this.pickerTargets.length) {
+      return verse;
+    }
+    return this.pickerTargets[index];
   }
 
   progressLabel(): string {
@@ -172,7 +193,7 @@ export struct ChaptersPage {
             this.VersePickerCard()
           }
           .width('100%')
-          .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING })
+          .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 8 })
           .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
           .alignSelf(ItemAlign.Center)
           if (this.pickerLoading) {
@@ -193,7 +214,7 @@ export struct ChaptersPage {
               currentChapter: this.pickingChapter === this.lastPosChapter ? this.lastVerse : 0,
               unitLabel: '节',
               onSelect: (verse: number) => {
-                this.openChapterVerse(this.pickingChapter, verse);
+                this.openChapterVerse(this.pickingChapter, this.resolvePickerTarget(verse));
               }
             })
               .layoutWeight(1)
@@ -203,7 +224,7 @@ export struct ChaptersPage {
             this.InfoCard()
           }
           .width('100%')
-          .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING })
+          .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 8 })
           .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
           .alignSelf(ItemAlign.Center)
           ChapterGrid({
@@ -241,9 +262,14 @@ export struct ChaptersPage {
   @Builder
   InfoCard() {
     Column() {
-      Row({ space: 8 }) {
-        Column({ space: 6 }) {
-          Row({ space: 6 }) {
+      Row({ space: 12 }) {
+        Column({ space: 5 }) {
+          Text('阅读进度')
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette().accent)
+            .letterSpacing(1)
+          Row({ space: 7 }) {
             if (this.lastChapter > 0) {
               Row() {}
               .width(6)
@@ -252,8 +278,9 @@ export struct ChaptersPage {
               .backgroundColor(this.palette().accent)
             }
             Text(this.progressLabel())
-              .fontSize(13)
-              .fontColor(this.palette().secondaryText)
+              .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette().text)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
@@ -263,27 +290,28 @@ export struct ChaptersPage {
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
 
-        Column({ space: 6 }) {
-          Text(`共 ${this.chapters.length} 章`)
-            .fontSize(12)
-            .fontColor(this.palette().tertiaryText)
-        }
-        .alignItems(HorizontalAlign.End)
+        Text(`共 ${this.chapters.length} 章`)
+          .fontSize(12)
+          .fontColor(this.palette().secondaryText)
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .borderRadius(10)
+          .backgroundColor(this.palette().field)
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
 
       Divider()
         .color(this.palette().divider)
-        .margin({ top: 14, bottom: 10 })
+        .margin({ top: 14, bottom: 12 })
 
       Row({ space: 8 }) {
         Column({ space: 2 }) {
           Text('章节后选择小节')
-            .fontSize(13)
+            .fontSize(14)
+            .fontWeight(FontWeight.Medium)
             .fontColor(this.palette().text)
           Text('关闭后点章节直接进入')
-            .fontSize(11)
+            .fontSize(12)
             .fontColor(this.palette().tertiaryText)
         }
         .alignItems(HorizontalAlign.Start)
@@ -300,9 +328,10 @@ export struct ChaptersPage {
       .alignItems(VerticalAlign.Center)
     }
     .width('100%')
-    .padding({ left: Theme.CARD_PADDING, right: Theme.CARD_PADDING, top: 8, bottom: 12 })
-    .borderRadius(16)
+    .padding(Theme.CARD_PADDING)
+    .borderRadius(Theme.RADIUS_CARD)
     .backgroundColor(this.palette().surface)
+    .border({ width: 0.5, color: this.palette().cardBorder })
     .shadow(this.palette().cardShadow)
   }
 
@@ -310,23 +339,28 @@ export struct ChaptersPage {
   VersePickerCard() {
     Column() {
       Row({ space: 8 }) {
-        Column({ space: 6 }) {
+        Column({ space: 8 }) {
           Row({ space: 3 }) {
             SymbolGlyph($r('sys.symbol.chevron_left'))
               .fontSize(14)
               .fontColor([this.palette().accent])
             Text('章节目录')
               .fontSize(12)
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.palette().accent)
           }
+          .height(28)
+          .padding({ left: 8, right: 10 })
+          .borderRadius(14)
+          .backgroundColor(this.palette().accentSoft)
           .id('chapterStepBack')
           .accessibilityText('返回章节目录')
           .onClick(() => {
             this.backToChapters();
           })
           Text(`第 ${this.pickingChapter} 章 · 选择小节`)
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
+            .fontSize(17)
+            .fontWeight(FontWeight.Bold)
             .fontColor(this.palette().text)
         }
         .alignItems(HorizontalAlign.Start)
@@ -335,16 +369,20 @@ export struct ChaptersPage {
         if (!this.pickerLoading) {
           Text(`共 ${this.pickerVerses.length} 节`)
             .fontSize(12)
-            .fontColor(this.palette().tertiaryText)
+            .fontColor(this.palette().secondaryText)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .borderRadius(10)
+            .backgroundColor(this.palette().field)
         }
       }
       .width('100%')
-      .alignItems(VerticalAlign.Center)
+      .alignItems(VerticalAlign.Top)
     }
     .width('100%')
-    .padding({ left: Theme.CARD_PADDING, right: Theme.CARD_PADDING, top: 8, bottom: 12 })
-    .borderRadius(16)
+    .padding(Theme.CARD_PADDING)
+    .borderRadius(Theme.RADIUS_CARD)
     .backgroundColor(this.palette().surface)
+    .border({ width: 0.5, color: this.palette().cardBorder })
     .shadow(this.palette().cardShadow)
   }
 

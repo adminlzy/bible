@@ -565,7 +565,7 @@ export class TtsPlayer implements TtsSink {
   }
 
   private snapshot(): PlaybackSnapshot {
-    const verse = this.currentVerseNumber();
+    const verse = this.verses.length > 0 ? this.index + 1 : 0;
     const snapshot: PlaybackSnapshot = {
       state: this.state,
       bookId: this.bookId,

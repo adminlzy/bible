@@ -15,6 +15,7 @@ import { ReaderParams } from '../model/RouteParams';
 const DOMAIN = 0x0000;
 // FR-7：内容最大宽度，平板/横屏下居中，背景仍全宽
 const CONTENT_MAX_WIDTH = 720;
+const CONTENT_WIDE_WIDTH = 1040;
 const RECENT_BOOKMARK_LIMIT = 5;
 const DEFAULT_BOOK_ID = 1;
 
@@ -35,6 +36,7 @@ export struct HomePage {
   @StorageProp('theme.isDark') isDark: boolean = false;
   @StorageLink('home.refresh') @Watch('onExternalChange') homeRefresh: number = 0;
   @StorageLink('bookmarks.changed') @Watch('onExternalChange') bookmarksChanged: number = 0;
+  @State wideMode: boolean = false;
 
   private repo: BibleRepository | undefined = undefined;
   private bookmarkRepo: BookmarkRepository | undefined = undefined;
@@ -163,20 +165,45 @@ export struct HomePage {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette().background)
+    .onAreaChange((oldValue: Area, newValue: Area) => {
+      const width = parseFloat(String(newValue.width));
+      this.wideMode = width >= 840;
+    })
   }
 
   @Builder
   HomeContent() {
     Scroll() {
-      Column({ space: 16 }) {
+      Column({ space: 18 }) {
         this.Header()
-        this.ResumeCard()
-        this.SearchEntry()
-        this.CatalogCard()
-        this.BookmarksSection()
+        if (this.wideMode) {
+          Row({ space: 24 }) {
+            Column({ space: 16 }) {
+              this.ResumeCard()
+              this.SearchEntry()
+              this.CatalogCard()
+            }
+            .layoutWeight(3)
+
+            Column({ space: 12 }) {
+              this.BookmarksSection()
+            }
+            .layoutWeight(2)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Top)
+        } else {
+          Column({ space: 16 }) {
+            this.ResumeCard()
+            this.SearchEntry()
+            this.CatalogCard()
+            this.BookmarksSection()
+          }
+          .width('100%')
+        }
       }
       .width('100%')
-      .constraintSize({ maxWidth: CONTENT_MAX_WIDTH })
+      .constraintSize({ maxWidth: this.wideMode ? CONTENT_WIDE_WIDTH : CONTENT_MAX_WIDTH })
       .alignSelf(ItemAlign.Center)
       .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 20, bottom: 28 })
     }
@@ -189,20 +216,39 @@ export struct HomePage {
 
   @Builder
   Header() {
-    Column({ space: 4 }) {
-      Text('圣经')
-        .fontSize(30)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.palette().text)
-        .letterSpacing(1)
-      Text(`和合本 · ${Constants.EXPECTED_BOOK_COUNT} 卷 · ${Constants.EXPECTED_CHAPTER_COUNT} 章`)
-        .fontSize(12)
-        .fontColor(this.palette().tertiaryText)
-        .letterSpacing(0.5)
+    Row({ space: 12 }) {
+      Row() {
+        Text('经')
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette().heroText)
+      }
+      .width(44)
+      .height(44)
+      .borderRadius(14)
+      .justifyContent(FlexAlign.Center)
+      .linearGradient({
+        angle: 135,
+        colors: [[this.palette().heroStart, 0.0], [this.palette().heroEnd, 1.0]]
+      })
+      .shadow(this.palette().heroShadow)
+
+      Column({ space: 3 }) {
+        Text('圣经')
+          .fontSize(26)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.palette().text)
+          .letterSpacing(1)
+        Text(`和合本 · ${Constants.EXPECTED_BOOK_COUNT} 卷 · ${Constants.EXPECTED_CHAPTER_COUNT} 章`)
+          .fontSize(12)
+          .fontColor(this.palette().tertiaryText)
+          .letterSpacing(0.5)
+      }
+      .alignItems(HorizontalAlign.Start)
     }
     .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding({ top: 2, bottom: 2 })
+    .alignItems(VerticalAlign.Center)
+    .padding({ top: 4, bottom: 2 })
   }
 
   @Builder
@@ -211,17 +257,17 @@ export struct HomePage {
       Column({ space: 6 }) {
         Text(this.hasProgress ? '继续阅读' : '开始阅读')
           .fontSize(12)
-          .fontColor(this.palette().accent)
+          .fontColor(this.palette().heroMuted)
           .letterSpacing(1)
         Text(`${this.resumeBookName} 第 ${this.resumeChapter} 章`)
-          .fontSize(23)
+          .fontSize(24)
           .fontWeight(FontWeight.Bold)
-          .fontColor(this.palette().text)
+          .fontColor(this.palette().heroText)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(this.resumeSubtitle())
           .fontSize(13)
-          .fontColor(this.palette().secondaryText)
+          .fontColor(this.palette().heroMuted)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
       }
@@ -230,25 +276,25 @@ export struct HomePage {
 
       Row() {
         SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(20)
-          .fontColor([this.palette().onAccent])
+          .fontSize(22)
+          .fontColor([this.palette().heroText])
       }
-      .width(44)
-      .height(44)
-      .borderRadius(22)
+      .width(48)
+      .height(48)
+      .borderRadius(24)
       .justifyContent(FlexAlign.Center)
-      .backgroundColor(this.palette().accent)
+      .backgroundColor(this.palette().heroButtonBg)
+      .border({ width: 1, color: this.palette().heroButtonBg })
     }
     .width('100%')
-    .padding(Theme.CARD_PADDING)
-    .borderRadius(20)
-    .backgroundColor(this.palette().surface)
-    .shadow(this.palette().cardShadow)
-    .stateStyles({
-      pressed: {
-        .backgroundColor(this.palette().pressed)
-      }
+    .padding(20)
+    .borderRadius(22)
+    .linearGradient({
+      angle: 135,
+      colors: [[this.palette().heroStart, 0.0], [this.palette().heroEnd, 1.0]]
     })
+    .shadow(this.palette().heroShadow)
+    .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.985 })
     .id('homeResumeCard')
     .accessibilityGroup(true)
     .accessibilityText(`${this.hasProgress ? '继续阅读' : '开始阅读'} ${this.resumeBookName} 第 ${this.resumeChapter} 章`)
@@ -266,21 +312,37 @@ export struct HomePage {
 
   @Builder
   SearchEntry() {
-    Row({ space: 8 }) {
-      SymbolGlyph($r('sys.symbol.magnifyingglass'))
-        .fontSize(17)
-        .fontColor([this.palette().tertiaryText])
+    Row({ space: 10 }) {
+      Row() {
+        SymbolGlyph($r('sys.symbol.magnifyingglass'))
+          .fontSize(17)
+          .fontColor([this.palette().accent])
+      }
+      .width(32)
+      .height(32)
+      .borderRadius(10)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.palette().accentSoft)
+
       Text('搜索经文或书卷')
         .fontSize(14)
         .fontColor(this.palette().tertiaryText)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+      if (this.wideMode) {
+        Text('书卷 · 经文 · 约3:16')
+          .fontSize(11)
+          .fontColor(this.palette().tertiaryText)
+          .maxLines(1)
+      }
     }
     .width('100%')
-    .height(44)
-    .padding({ left: Theme.CARD_PADDING, right: Theme.CARD_PADDING })
-    .borderRadius(14)
+    .height(50)
+    .padding({ left: 10, right: Theme.CARD_PADDING })
+    .borderRadius(16)
     .backgroundColor(this.palette().surface)
+    .border({ width: 0.5, color: this.palette().cardBorder })
     .shadow(this.palette().cardShadow)
     .stateStyles({
       pressed: {
@@ -303,11 +365,11 @@ export struct HomePage {
           .fontSize(20)
           .fontColor([this.palette().accent])
       }
-      .width(40)
-      .height(40)
-      .borderRadius(12)
+      .width(42)
+      .height(42)
+      .borderRadius(13)
       .justifyContent(FlexAlign.Center)
-      .backgroundColor(Theme.UNSELECTED_BG)
+      .backgroundColor(this.palette().accentSoft)
 
       Column({ space: 3 }) {
         Text('圣经目录')
@@ -327,8 +389,9 @@ export struct HomePage {
     }
     .width('100%')
     .padding({ left: Theme.CARD_PADDING, right: Theme.CARD_PADDING, top: 16, bottom: 16 })
-    .borderRadius(16)
+    .borderRadius(Theme.RADIUS_CARD)
     .backgroundColor(this.palette().surface)
+    .border({ width: 0.5, color: this.palette().cardBorder })
     .shadow(this.palette().cardShadow)
     .stateStyles({
       pressed: {
@@ -345,8 +408,13 @@ export struct HomePage {
 
   @Builder
   BookmarksSection() {
-    Column({ space: 10 }) {
+    Column({ space: 12 }) {
       Row({ space: 8 }) {
+        Row()
+          .width(4)
+          .height(18)
+          .borderRadius(2)
+          .backgroundColor(this.palette().accent)
         Text('书签')
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
@@ -354,25 +422,29 @@ export struct HomePage {
         if (this.totalBookmarks > 0) {
           Text(`${this.totalBookmarks}`)
             .fontSize(11)
-            .fontColor(this.palette().secondaryText)
-            .padding({ left: 6, right: 6, top: 1, bottom: 1 })
-            .borderRadius(8)
-            .backgroundColor(Theme.UNSELECTED_BG)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette().accent)
+            .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+            .borderRadius(9)
+            .backgroundColor(this.palette().accentSoft)
         }
         Blank()
         if (this.totalBookmarks > 0) {
           Row({ space: 2 }) {
             Text('全部')
-              .fontSize(13)
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.palette().accent)
             SymbolGlyph($r('sys.symbol.chevron_right'))
-              .fontSize(12)
+              .fontSize(11)
               .fontColor([this.palette().accent])
           }
-          .height(32)
-          .padding({ left: 8 })
-          .borderRadius(8)
+          .height(30)
+          .padding({ left: 10, right: 6 })
+          .borderRadius(15)
+          .backgroundColor(this.palette().accentSoft)
           .id('homeBookmarksAll')
+          .accessibilityGroup(true)
           .accessibilityText('查看全部书签')
           .onClick(() => {
             this.openAllBookmarks();
@@ -385,7 +457,7 @@ export struct HomePage {
       if (this.bookmarks.length === 0) {
         this.BookmarksEmpty()
       } else {
-        Column({ space: 8 }) {
+        Column({ space: 10 }) {
           ForEach(this.bookmarks, (item: BookmarkItem) => {
             BookmarkCard({
               item: item,
@@ -394,33 +466,43 @@ export struct HomePage {
                 this.openBookmark(target);
               }
             })
-          }, (item: BookmarkItem) => item.id.toString())
+          }, (item: BookmarkItem) => `${item.id}-${item.groupId}-${item.groupName}`)
         }
         .width('100%')
       }
     }
     .width('100%')
-    .padding({ top: 6 })
+    .padding({ top: 4 })
   }
 
   @Builder
   BookmarksEmpty() {
     Column({ space: 6 }) {
-      SymbolGlyph($r('sys.symbol.bookmark'))
-        .fontSize(24)
-        .fontColor([this.palette().tertiaryText])
-        .margin({ bottom: 2 })
+      Row() {
+        SymbolGlyph($r('sys.symbol.bookmark'))
+          .fontSize(26)
+          .fontColor([this.palette().accent])
+      }
+      .width(56)
+      .height(56)
+      .borderRadius(28)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.palette().accentSoft)
+      .margin({ bottom: 4 })
       Text('还没有书签')
         .fontSize(14)
+        .fontWeight(FontWeight.Medium)
         .fontColor(this.palette().secondaryText)
       Text('在阅读页长按经文即可添加')
         .fontSize(12)
         .fontColor(this.palette().tertiaryText)
     }
     .width('100%')
-    .padding({ top: 20, bottom: 20 })
-    .borderRadius(16)
+    .padding({ top: 26, bottom: 26 })
+    .borderRadius(Theme.RADIUS_CARD)
     .backgroundColor(this.palette().surface)
+    .border({ width: 0.5, color: this.palette().cardBorder })
+    .shadow(this.palette().cardShadow)
     .alignItems(HorizontalAlign.Center)
   }
 

@@ -253,11 +253,19 @@ export struct SearchPage {
   @Builder
   SearchBar() {
     Column() {
-      Row({ space: 8 }) {
-        SymbolGlyph($r('sys.symbol.magnifyingglass'))
-          .fontSize(17)
-          .fontColor([this.palette().tertiaryText])
-        TextInput({ text: this.query, placeholder: '输入关键词或经文引用，如 约3:16' })
+      Row({ space: 10 }) {
+        Row() {
+          SymbolGlyph($r('sys.symbol.magnifyingglass'))
+            .fontSize(17)
+            .fontColor([this.palette().accent])
+        }
+        .width(32)
+        .height(32)
+        .borderRadius(10)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.palette().accentSoft)
+
+        TextInput({ text: this.query, placeholder: '搜索经文、书卷或 约3:16' })
           .fontSize(15)
           .fontColor(this.palette().text)
           .placeholderColor(this.palette().tertiaryText)
@@ -275,10 +283,11 @@ export struct SearchPage {
           })
       }
       .width('100%')
-      .height(46)
-      .padding({ left: Theme.CARD_PADDING, right: Theme.CARD_PADDING })
-      .borderRadius(14)
+      .height(50)
+      .padding({ left: 10, right: 12 })
+      .borderRadius(16)
       .backgroundColor(this.palette().surface)
+      .border({ width: 0.5, color: this.palette().cardBorder })
       .shadow(this.palette().cardShadow)
     }
     .width('100%')
@@ -308,10 +317,22 @@ export struct SearchPage {
 
   @Builder
   GuideView() {
-    Column({ space: 8 }) {
+    Column({ space: 10 }) {
+      Row() {
+        SymbolGlyph($r('sys.symbol.magnifyingglass'))
+          .fontSize(28)
+          .fontColor([this.palette().accent])
+      }
+      .width(64)
+      .height(64)
+      .borderRadius(32)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.palette().accentSoft)
+      .margin({ bottom: 4 })
       Text('输入关键词搜索全书')
-        .fontSize(15)
-        .fontColor(this.palette().secondaryText)
+        .fontSize(16)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette().text)
       Text('也可直接输入经文引用，如「约3:16」「马太福音5」「诗篇 23」')
         .fontSize(13)
         .fontColor(this.palette().tertiaryText)
@@ -328,14 +349,18 @@ export struct SearchPage {
     Column() {
       Row() {
         Text('最近搜索')
-          .fontSize(13)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
           .letterSpacing(1)
           .fontColor(this.palette().tertiaryText)
         Blank()
         Text('清空')
           .fontSize(12)
-          .fontColor(this.palette().tertiaryText)
-          .padding({ left: 12, right: 0, top: 6, bottom: 6 })
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette().accent)
+          .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+          .borderRadius(12)
+          .backgroundColor(this.palette().accentSoft)
           .accessibilityText('清空最近搜索')
           .onClick(() => {
             this.clearRecentSearches();
@@ -343,7 +368,7 @@ export struct SearchPage {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
-      .padding({ bottom: 10 })
+      .padding({ bottom: 12 })
 
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
         ForEach(this.recentSearches, (term: string) => {
@@ -353,10 +378,10 @@ export struct SearchPage {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .constraintSize({ maxWidth: '100%' })
-            .padding({ left: 16, right: 16, top: 9, bottom: 9 })
-            .borderRadius(16)
+            .padding({ left: 14, right: 14, top: 9, bottom: 9 })
+            .borderRadius(18)
             .backgroundColor(this.palette().surface)
-            .border({ width: 0.5, color: this.palette().divider })
+            .border({ width: 0.5, color: this.palette().cardBorder })
             .margin({ right: 8, bottom: 8 })
             .accessibilityText(`搜索 ${term}`)
             .onClick(() => {
@@ -376,29 +401,45 @@ export struct SearchPage {
   @Builder
   CitationView() {
     Column() {
-      Row({ space: 8 }) {
+      Row({ space: 12 }) {
         Column({ space: 4 }) {
           Text('经文引用')
             .fontSize(12)
-            .fontColor(this.palette().accent)
-          Text(`跳转 ${this.citationLabel}`)
-            .fontSize(17)
             .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette().accent)
+            .letterSpacing(1)
+          Text(`跳转 ${this.citationLabel}`)
+            .fontSize(18)
+            .fontWeight(FontWeight.Bold)
             .fontColor(this.palette().text)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        SymbolGlyph($r('sys.symbol.chevron_right'))
-          .fontSize(16)
-          .fontColor([this.palette().tertiaryText])
+        Row() {
+          SymbolGlyph($r('sys.symbol.chevron_right'))
+            .fontSize(16)
+            .fontColor([this.palette().accent])
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(18)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.palette().accentSoft)
       }
       .width('100%')
-      .padding(16)
+      .padding(Theme.CARD_PADDING)
       .backgroundColor(this.palette().surface)
-      .borderRadius(16)
+      .borderRadius(Theme.RADIUS_CARD)
+      .border({ width: 0.5, color: this.palette().cardBorder })
       .shadow(this.palette().cardShadow)
+      .stateStyles({
+        pressed: {
+          .backgroundColor(this.palette().pressed)
+        }
+      })
+      .id('citationCard')
       .accessibilityGroup(true)
       .accessibilityText(this.citationLabel)
       .onClick(() => {
@@ -416,10 +457,14 @@ export struct SearchPage {
     List({ space: 10 }) {
       ForEach(this.results, (item: SearchResult) => {
         ListItem() {
-          Column({ space: 6 }) {
+          Column({ space: 8 }) {
             Text(`${item.bookName} ${item.chapter}:${item.verse}`)
               .fontSize(12)
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.palette().accent)
+              .padding({ left: 9, right: 9, top: 3, bottom: 3 })
+              .borderRadius(8)
+              .backgroundColor(this.palette().accentSoft)
             Text() {
               Span(this.buildSnippet(item.text, this.query.trim()).before)
                 .fontColor(this.palette().secondaryText)
@@ -430,15 +475,21 @@ export struct SearchPage {
                 .fontColor(this.palette().secondaryText)
             }
             .fontSize(15)
-            .lineHeight(23)
+            .lineHeight(24)
             .width('100%')
           }
           .width('100%')
           .alignItems(HorizontalAlign.Start)
           .padding(Theme.CARD_PADDING)
-          .borderRadius(14)
+          .borderRadius(16)
           .backgroundColor(this.palette().surface)
+          .border({ width: 0.5, color: this.palette().cardBorder })
           .shadow(this.palette().cardShadow)
+          .stateStyles({
+            pressed: {
+              .backgroundColor(this.palette().pressed)
+            }
+          })
           .accessibilityGroup(true)
           .accessibilityText(`${item.bookName} ${item.chapter}:${item.verse}`)
           .onClick(() => {
@@ -458,9 +509,21 @@ export struct SearchPage {
 
   @Builder
   EmptyView() {
-    Column({ space: 8 }) {
+    Column({ space: 10 }) {
+      Row() {
+        SymbolGlyph($r('sys.symbol.magnifyingglass'))
+          .fontSize(26)
+          .fontColor([this.palette().tertiaryText])
+      }
+      .width(60)
+      .height(60)
+      .borderRadius(30)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.palette().field)
+      .margin({ bottom: 2 })
       Text('未找到相关经文')
         .fontSize(15)
+        .fontWeight(FontWeight.Medium)
         .fontColor(this.palette().secondaryText)
       Text('试试更短的关键词，或用「约3:16」这样的引用')
         .fontSize(13)

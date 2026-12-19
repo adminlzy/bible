@@ -24,7 +24,7 @@ try:
 except ImportError:
     sys.exit("缺少依赖：pip install pypinyin（tools/pinyin_annotate.py 生成逐字注音）")
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 BOOKS = [
     ("GEN", "创世记", "创", 1, 50), ("EXO", "出埃及记", "出", 1, 40), ("LEV", "利未记", "利", 1, 27),
@@ -257,12 +257,18 @@ def build_db(out_path, verses, notes, meta, stats):
               text TEXT NOT NULL
             );
             CREATE INDEX idx_notes_ref ON notes (book_id, chapter, verse);
+            CREATE TABLE bookmark_groups (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL UNIQUE,
+              created_at INTEGER NOT NULL
+            );
             CREATE TABLE bookmarks (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               book_id INTEGER NOT NULL,
               chapter INTEGER NOT NULL,
               verse INTEGER NOT NULL,
               created_at INTEGER NOT NULL,
+              group_id INTEGER NOT NULL DEFAULT 0,
               UNIQUE (book_id, chapter, verse)
             );
             CREATE TABLE progress (

@@ -26,7 +26,7 @@ def main():
     args = ap.parse_args()
     conn = sqlite3.connect(args.db)
     version = conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
-    if version is None or version[0] != '2':
+    if version is None or version[0] != '3':
         sys.exit('unexpected schema_version: %r' % (version,))
     rows = conn.execute('SELECT book_id, chapter, verse, text, pinyin FROM verses').fetchall()
     if len(rows) != 31100:

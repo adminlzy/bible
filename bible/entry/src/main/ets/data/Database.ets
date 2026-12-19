@@ -101,26 +101,85 @@ async function verifyStore(candidate: relationalStore.RdbStore): Promise<boolean
   }
 }
 
+interface PreservedGroup {
+  id: number;
+  name: string;
+  createdAt: number;
+}
+
+interface PreservedBookmark {
+  bookId: number;
+  chapter: number;
+  verse: number;
+  createdAt: number;
+  groupId: number;
+}
+
 interface PreservedRows {
-  bookmarks: number[][];
+  groups: PreservedGroup[];
+  bookmarks: PreservedBookmark[];
   progress: number[][];
 }
 
-/** 升级重建前导出用户书签/阅读记录，避免 schema 变更丢失。 */
+/** 升级重建前导出用户书签分组/书签/阅读记录，避免 schema 变更丢失。 */
 async function readPreserved(source: relationalStore.RdbStore): Promise<PreservedRows> {
-  const data: PreservedRows = { bookmarks: [], progress: [] };
+  const data: PreservedRows = { groups: [], bookmarks: [], progress: [] };
   try {
-    const resultSet = await source.querySql('SELECT book_id, chapter, verse, created_at FROM bookmarks');
+    const resultSet = await source.querySql('SELECT id, name, created_at FROM bookmark_groups ORDER BY id');
     try {
       while (resultSet.goToNextRow()) {
-        data.bookmarks.push([resultSet.getLong(0), resultSet.getLong(1), resultSet.getLong(2), resultSet.getLong(3)]);
+        data.groups.push({
+          id: resultSet.getLong(0),
+          name: resultSet.getString(1),
+          createdAt: resultSet.getLong(2)
+        });
       }
     } finally {
       resultSet.close();
     }
   } catch (e) {
     const err = e as BusinessError;
-    hilog.warn(DOMAIN, TAG, 'read bookmarks failed: %{public}s', err.message);
+    hilog.warn(DOMAIN, TAG, 'read bookmark groups failed: %{public}s', err.message);
+  }
+  try {
+    const resultSet = await source.querySql(
+      'SELECT book_id, chapter, verse, created_at, group_id FROM bookmarks');
+    try {
+      while (resultSet.goToNextRow()) {
+        data.bookmarks.push({
+          bookId: resultSet.getLong(0),
+          chapter: resultSet.getLong(1),
+          verse: resultSet.getLong(2),
+          createdAt: resultSet.getLong(3),
+          groupId: resultSet.getLong(4)
+        });
+      }
+    } finally {
+      resultSet.close();
+    }
+  } catch (e) {
+    // v2 及更早的旧库没有 group_id 列
+    const err = e as BusinessError;
+    hilog.warn(DOMAIN, TAG, 'read bookmarks with group failed, fallback: %{public}s', err.message);
+    try {
+      const resultSet = await source.querySql('SELECT book_id, chapter, verse, created_at FROM bookmarks');
+      try {
+        while (resultSet.goToNextRow()) {
+          data.bookmarks.push({
+            bookId: resultSet.getLong(0),
+            chapter: resultSet.getLong(1),
+            verse: resultSet.getLong(2),
+            createdAt: resultSet.getLong(3),
+            groupId: 0
+          });
+        }
+      } finally {
+        resultSet.close();
+      }
+    } catch (fallbackErr) {
+      const err2 = fallbackErr as BusinessError;
+      hilog.warn(DOMAIN, TAG, 'read bookmarks failed: %{public}s', err2.message);
+    }
   }
   try {
     const resultSet = await source.querySql('SELECT book_id, last_chapter, updated_at FROM progress');
@@ -139,15 +198,22 @@ async function readPreserved(source: relationalStore.RdbStore): Promise<Preserve
 }
 
 async function restorePreserved(target: relationalStore.RdbStore, data: PreservedRows): Promise<void> {
+  for (const group of data.groups) {
+    await target.executeSql(
+      'INSERT OR IGNORE INTO bookmark_groups (id, name, created_at) VALUES (?, ?, ?)',
+      [group.id, group.name, group.createdAt]);
+  }
   for (const row of data.bookmarks) {
-    await target.executeSql('INSERT OR IGNORE INTO bookmarks (book_id, chapter, verse, created_at) VALUES (?, ?, ?, ?)', row);
+    await target.executeSql(
+      'INSERT OR IGNORE INTO bookmarks (book_id, chapter, verse, created_at, group_id) VALUES (?, ?, ?, ?, ?)',
+      [row.bookId, row.chapter, row.verse, row.createdAt, row.groupId]);
   }
   for (const row of data.progress) {
     await target.executeSql('INSERT OR REPLACE INTO progress (book_id, last_chapter, updated_at) VALUES (?, ?, ?)', row);
   }
-  if (data.bookmarks.length > 0 || data.progress.length > 0) {
-    hilog.info(DOMAIN, TAG, 'restored %{public}d bookmarks, %{public}d progress rows',
-      data.bookmarks.length, data.progress.length);
+  if (data.groups.length > 0 || data.bookmarks.length > 0 || data.progress.length > 0) {
+    hilog.info(DOMAIN, TAG, 'restored %{public}d groups, %{public}d bookmarks, %{public}d progress rows',
+      data.groups.length, data.bookmarks.length, data.progress.length);
   }
 }
 

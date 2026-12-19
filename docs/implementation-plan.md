@@ -89,7 +89,7 @@ bible/
        每个字符一个 token（空格分隔），标点为空白 token；校验 token 数 == 字符数
   → 写入 bible.db（PRAGMA journal_mode=DELETE，schema 见 requirements.md §8）
       verses 增加 pinyin 列；meta：source_repo, source_file, source_sha256, edition, license,
-      counts, pinyin_engine, pinyin_bytes, built_at, schema_version=2
+      counts, pinyin_engine, pinyin_bytes, built_at, schema_version=3
       VACUUM
   → 输出构建报告（卷/章/节/注/拼音计数、标题用字差异、修正项、体积）
 ```
@@ -101,7 +101,7 @@ bible/
 1. `EntryAbility.onCreate` 调用 `ensureDatabase(context)` 预热；`onWindowStageCreate` 立即 `loadContent`。入口页等待同一初始化 Promise（模块级单例，去重），就绪后渲染，失败展示重试页。
 2. RDB 默认路径为 `context.databaseDir + '/rdb/' + name`，因此目标文件是 `databaseDir/rdb/bible.db`；校验 `meta.schema_version` 与 `verses` 总数（31,100）：
    - 存在且通过 → 直接 `relationalStore.getRdbStore` 打开，进程内复用实例。
-   - 不存在/校验失败 → **先导出旧库的 bookmarks/progress**，清理旧库及 `-wal`/`-shm`/`.tmp`，用 `resourceManager.getRawFileContentSync('bible.db')` 读入，写临时文件后 `fs.renameSync` 原子替换，再打开并复核，回填书签与进度；仍失败则删库抛错。schema v1→v2（新增拼音列）即走此升级路径。
+   - 不存在/校验失败 → **先导出旧库的 bookmark_groups/bookmarks/progress**（旧库无 `group_id` 列时回退读取并置 0），清理旧库及 `-wal`/`-shm`/`.tmp`，用 `resourceManager.getRawFileContentSync('bible.db')` 读入，写临时文件后 `fs.renameSync` 原子替换，再打开并复核，回填分组、书签（含归类）与进度；仍失败则删库抛错。schema v1→v2（新增拼音列）、v2→v3（新增 `bookmark_groups` 表与 `bookmarks.group_id DEFAULT 0`，未分组以 0 表示）均走此升级路径。
 3. 打开后只读访问经文表，书签/进度表可写。
 4. 失败处理：入口页展示"数据初始化失败 + 重试"，重试会重置初始化 Promise；不静默崩溃。
 
@@ -152,15 +152,17 @@ bible/
 ### 4.6 界面框架（主流化 → 商业级质感）
 
 - **设计基座**：`common/Theme.ets` 的 `Palette` 统一 background/surface/text/secondaryText/tertiaryText/divider/accent/onAccent/highlight/pressed/cardShadow；浅色为暖纸 #F6F4EF + 白卡，米黄 #F2E7CF + #FBF4E3，深色 #141517 + #1D1F23；卡片统一柔光投影（深色为透明阴影靠描边），按压态 `pressed` 用于列表行；禁止页面自造灰色块。页面左右留白统一取 `Theme.PAGE_PADDING`（16vp），卡片内部统一取 `Theme.CARD_PADDING`（16vp）；标题、卡片、列表、侧栏与面板共用同一左右基线，不在页面内另加 4/8vp 缩进。
-- **阅读页**：顶栏 = 返回（可返回时）+ 书名小字 /「第 N 章」大字 + 搜索图标，surface 底 + 发丝线；底部工具栏 5 项图标+文字（上一章/目录/书签/设置/下一章），图标降噪为 secondaryText、标签 tertiaryText；工具栏顶部 2vp 卷内进度细线（accent，按 当前章/总章数）；经文左右 22vp 留白、节号小字；轻点正文隐藏/显示工具栏：以 `onTouch` 记录按下位置与时间，抬起时位移 <12vp 且 <320ms 才切换，滑动翻章不误触。
+- **阅读页**：顶栏 = 返回（可返回时）+ 书名小字 /「第 N 章」大字 + 搜索图标，surface 底 + 发丝线；底部工具栏 5 项图标+文字（上一章/目录/书签/设置/下一章），图标降噪为 secondaryText、标签 tertiaryText；按压态由 `@State toolbarPressed` 显式管理（onTouch Down 设置、Up/Cancel 与各 onClick/aboutToDisappear 清除），避免 stateStyles pressed 在弹层或跳转后残留；工具栏顶部 2vp 卷内进度细线（accent，按 当前章/总章数）；正文区右下角悬浮「↑ 置顶」按钮（`scrollTopBtn`，71×40vp，surface + 发丝描边 + 柔光，accent 图标文字，显式按压态）：仅当工具栏可见且本章已向下滚动（center List 首个可见节 index > 0）时显示，点击 `scrollToIndex(0, true)` 平滑回顶并自动隐藏，切章复位；经文左右 22vp 留白、节号小字；轻点正文隐藏/显示工具栏：以 `onTouch` 记录按下位置与时间，抬起时位移 <12vp 且 <320ms 才切换，滑动翻章不误触。
 - **长按菜单**：经文不启用 `copyOption`，改用 `bindContextMenu(..., ResponseType.LongPress)` 绑定「复制经文 / 添加书签」：快速轻点不弹菜单（仅显隐工具栏），持续长按才弹出。`copyOption` 会唤起系统选词浮层并抢占长按，导致应用菜单无法出现、书签入口失效；取舍为整节复制，换取书签可用与三主题一致。
 - **阅读设置半模态**：底部 `bindSheet`（拖动条，344vp）内提供字号 A−/滑块/A+、行距 1.2/1.5/1.8、主题圆形色卡（白/米黄/深色/跟随系统）、拼音开关与「更多设置」入口；修改即时生效并持久化，主题切换同步系统 ColorMode。
 - **目录/章网格**：目录页顶部搜索卡（surface + 柔光）+「旧约 / 新约」分段快速定位（`Scroller.scrollToIndex` 跳组，`onScrollIndex` 同步选中态）+ 书卷目录列表/栅格双视图（NavDestination 标题栏 `menus` 切换；栅格 `GridRow` sm3/md4/lg5 列，书卷卡片白底发丝描边，选择持久化到 `books.grid`）+ 列表「拼音排序」分段（`books.pinyin` 持久化；读取 `BookPinyin.ets` 无调全拼，按全拼排序后合并为首字母 `BookSection`，`ForEach` 生成 A–Z `ListItemGroup`，点旧约/新约即清空拼音态并回到两段分组）+ 右侧字母索引（仅渲染实际首字母，点击 `scrollToIndex` 到对应分组，当前字母 accent 高亮；拼音列表行右侧预留 46vp 索引轨道避免遮挡）+ `List.sticky` 吸顶分组 + 书卷行按压态 + 内嵌发丝分隔线；章网格白卡描边（sm6/md8/lg10、44vp、圆角 12），在读 accent 底 + 柔光投影；`Scroll` 默认 `Alignment.Center` 会把不足一屏的网格垂直居中，统一改为 `Alignment.TopStart`，章号与节号网格均从标题下方顶部排布；章页顶部信息卡显示「上次读到第 N 章 · 第 M 节」与总章数，并内嵌「章节后选择小节」开关（默认开启）：开启时点章号，同一页切换为与章号同款的节号网格（复用 `ChapterGrid` 的断点与白卡样式；标题卡提供「章节目录」返回与共 N 节，上次读到的节在对应章内高亮），选节即带 verse 跳转，系统返回键先回到章节目录；关闭时点章号直接进入该章。旧「按节定位」底部面板与阅读页侧栏入口已移除；目录页不再重复放置继续阅读卡（统一由首页承担）。
 - **顶栏标题跳转**：阅读页标题分为书名与章号两个点击区（带 chevron 提示；书名 15vp Medium、`titleBookBtn` 点击区 30vp），书名直达书卷目录（Books），章号直达当前书卷的章节目录（Chapters，携带 bookId），手机与平板行为一致。
+- **翻章方向锁**：`ReaderView` 在 `Swiper` 上绑定 `onTouch` 记录起点与轴向：`Move` 时若 `|dy| ≥ 8vp` 且 `|dy| > |dx|` 则置 `swipeLocked=true` 并通过 `.disableSwipe(true)` 锁定本次手势（抬手后延迟 50ms 复位，新手势按下立即清除）；同时用 `onGestureJudgeBegin` 读取首个触点相对起点的 `|dx| / |dy|`，`|dx| < 1.5 * |dy|` 时返回 `GestureJudgeResult.REJECT` 拒绝内置横滑，正常横滑保持原生 Swiper 跟手动画；`onSwipeChange` 与页面销毁时清理锁与定时器。
+- **合节占位节（并于上节）**：`model/Verse.ets` 提供 `isMergedPlaceholder` / `visibleVerses` / `resolveVerseNumber`；阅读页 List 仅渲染过滤后的可读节，跳转锚点与朗读滚动使用可读列表下标，`pendingVerse`/`jumpVerse` 先回退到上一可读节并高亮；`BibleRepository.search` 增加 `v.text <> '并于上节'`；`ChaptersPage` 选节网格保留标准节号并把点选占位节解析到上一节；朗读队列由 `centerVerses()`/`onChapterReady` 统一过滤占位节，播放条按可读节序显示；数据与 31,100 节标准编号不变。
 - **按节跳转停靠**：Swiper 子页以 `pageGeneration` 为 key，相邻章预取完成会重建列表并复位滚动；为此在跳转后保留 1.5s 的 `jumpVerse` 锚点，在 0/120/300ms 重试 `scrollToIndex`，并在后续 `updateSlotVerses` 中再次重试，确保书签/搜索/阅读位置按节跳转真正停在目标节（GIF 证据见验收记录）。
-- **书签/搜索/设置**：书签统一由 `BookmarkCard` 渲染（首页 compact 2 行 / 书签页 3 行 + 删除）；查询同时取完整经文，预览仍限 30 字，仅当预览被截断时显示「展开」，展开后切换为全文并移除行数上限、按内容自然撑高卡片，「收起」恢复预览；条数 + 相对日期（刚刚/N 分钟前/今天/昨天/M月D日/跨年日期）；搜索框阴影卡 + 最近搜索（preferences 键值对最多 8 条，去重置顶、可清空；提交/跳转时记录）+ 结果与引用阴影卡；设置按「阅读/外观/关于」分组，标题在卡外，chip 选中 accent、未选中 surface + 发丝描边。
+- **书签/搜索/设置**：书签统一由 `BookmarkCard` 渲染（首页 compact 2 行 / 书签页 3 行 + 删除）；查询同时取完整经文，预览仍限 30 字，仅当预览被截断时显示「展开」，展开后切换为全文并移除行数上限、按内容自然撑高卡片，「收起」恢复预览；条数 + 相对日期（刚刚/N 分钟前/今天/昨天/M月D日/跨年日期）；**时间排序**：条数行新增 `bookmarkSortBtn`（chevron_up/down +「最新添加/最早添加」），`bookmarks.sort` 持久化（desc/asc，默认 desc），页面内按 `createdAt` 排序并回退 `id`，筛选列表与分组内均生效，切换时通过 key 纳入排序态刷新列表，首页最近书签保持最新 5 条不变；**书签页布局**：条数行只保留「条数 + 排序 + 新建分组」，筛选 chip 独占一行横向滚动（不再与固定按钮抢宽），选中自定义分组时在筛选条下单独展示「当前分组：名称 + 重命名/删除」操作行；`BookmarkCard` 改用分区点击：取消整卡 `onClick`，仅引用/日期区与经文正文点击打开书签，按钮周边空白不再误触跳转；分组标签与展开/收起按钮高 38vp（约 67×38 / 71×38vp）并带按压态，删除按钮 36×36vp；**书签分组**：schema v3 新增 `bookmark_groups(id, name UNIQUE, created_at)` 与 `bookmarks.group_id`（0=未分组），`BookmarkRepository` 提供分组增删改与书签归类；书签页筛选 chip 行（`bookmarkFilterAll`/`bookmarkGroupChip-<id>`/`bookmarkFilterUngrouped`/`bookmarkNewGroupBtn`）+ 有分组时按组渲染 `ListItemGroup` 吸顶分组头，卡片分组标签（`bookmarkGroup-<id>`）点击打开「移动到分组」半模态（52vp 行高、14vp 圆角、新建分组为独立强调行，可在选择器内新建分组并归入）；新建/重命名使用 190vp 底部半模态：顶部一行「取消 / 标题 / 保存」+ 全宽输入框（键盘弹出时取消/创建按钮保持可见），名称去空格非空且不重名；选中分组时独立操作行提供重命名/删除（删除确认后组内书签回流未分组）；ForEach key 纳入 `dataVersion` 与分组信息，保证归类/重命名后卡片标签、筛选条数与首页标签即时刷新；搜索框阴影卡 + 最近搜索（preferences 键值对最多 8 条，去重置顶、可清空；提交/跳转时记录）+ 结果与引用阴影卡；设置按「阅读/外观/关于」分组，标题在卡外，chip 选中 accent、未选中 surface + 发丝描边。
 - **大屏分栏**：阅读页根容器监听 `onAreaChange`，宽 ≥840vp 时以 `Row` 渲染 288vp 侧栏 + 正文；侧栏头部可切换书卷（半模态书卷列表，选中后打开该书上次阅读章），章节列表标「在读」（圆角选中底）并自动滚动居中；工具栏「目录」在大屏开合侧栏，手机仍推入目录页；底栏 5 图标在宽屏收敛到 720vp 列内居中，避免铺满宽屏。
-- **可测性**：关键控件补 `id`（searchBtn/settingsBtn/prevChapter/…、pinyinToggle/immersiveToggle、fontPlus/fontMinus、sideBookRow），冒烟脚本按 id 定位；工具栏显隐单独两条断言（当前共 113 项，含朗读专项）；新增 titleBookBtn/titleChapterBtn/verseSelectToggle/chapterStepBack、testamentOtBtn/testamentNtBtn 供标题跳转、小节开关、返回章目录与新旧约快速定位断言；新增 homeResumeCard/homeSearchEntry/homeCatalogBtn/homeBookmarksAll 供首页入口、继续阅读刷新、搜索与返回路径断言；新增 bookViewToggle/bookTile-<id>/booksPinyinSortBtn/pinyinLetter-<letter> 供书卷列表/栅格切换、拼音排序与字母定位断言；搜索页断言兼容「最近搜索」空查询态。
+- **可测性**：关键控件补 `id`（searchBtn/settingsBtn/prevChapter/…、pinyinToggle/immersiveToggle、fontPlus/fontMinus、sideBookRow），冒烟脚本按 id 定位；工具栏显隐单独两条断言（当前共 113 项，含朗读专项）；新增 titleBookBtn/titleChapterBtn/verseSelectToggle/chapterStepBack/scrollTopBtn、testamentOtBtn/testamentNtBtn 供标题跳转、小节开关、返回章目录与新旧约快速定位断言；新增 homeResumeCard/homeSearchEntry/homeCatalogBtn/homeBookmarksAll 供首页入口、继续阅读刷新、搜索与返回路径断言；新增 bookmarkSortBtn 供书签时间排序切换断言；新增 bookViewToggle/bookTile-<id>/booksPinyinSortBtn/pinyinLetter-<letter> 供书卷列表/栅格切换、拼音排序与字母定位断言；搜索页断言兼容「最近搜索」空查询态。
 
 ## 5. 阶段任务拆解
 
@@ -204,7 +206,7 @@ bible/
 |---|---|---|
 | M1 数据与阅读核心 | 已完成 | 数据源锁定与建库、首启/升级/失败重试、Navigation、书卷/章网格、阅读页、三页翻章与边界提示全部落地；smoke 回归 + 10 章逐字校验通过 |
 | M2 体验闭环 | 已完成 | 设置持久化（字号/行距/主题/沉浸/拼音）、三主题 + 系统深浅色联动（含系统栏与原生标题栏随主题变色）、进度记忆、书签、拼音逐字注音（schema v2，升级保留书签与进度）、断点适配（720vp 限宽 + GridRow sm/md/lg；≥840vp 阅读页目录侧栏 + 正文分栏） |
-| M3 打磨与发布准备 | 代码范围已完成 | 全文搜索 + 引用跳转、无障碍语义、沉浸模式、拼音注音、界面主流化与高端化（暖纸色板/柔光卡片/按压态、首页继续阅读卡、章页内节号两级网格（替代旧按节定位）、顶栏标题分段跳转、章节目录小节选择开关、书卷页新旧约快速定位、最近搜索、书签相对日期、设置分组、图标栏/轻点显隐/Aa 半模态）、按节跳转停靠锚点、平板 2880×1920 横屏与 1920×2880 竖屏实测（侧栏分栏/底栏 720 居中/章页内节号网格 720 居中）、冷启动 90–113ms、HAP 8.8MB（含拼音库 8.8MB）；剩余为外部依赖（上架资质、正式签名、平板真机四形态截图、TalkBack 真机走查） |
+| M3 打磨与发布准备 | 代码范围已完成 | 全文搜索 + 引用跳转、无障碍语义、沉浸模式、拼音注音、界面主流化与高端化（暖纸色板/柔光卡片/按压态、首页继续阅读卡、章页内节号两级网格（替代旧按节定位）、顶栏标题分段跳转、章节目录小节选择开关、书卷页新旧约快速定位、最近搜索、书签相对日期与自定义分组、设置分组、图标栏/轻点显隐/Aa 半模态）、按节跳转停靠锚点、平板 2880×1920 横屏与 1920×2880 竖屏实测（侧栏分栏/底栏 720 居中/章页内节号网格 720 居中）、冷启动 90–113ms、HAP 8.8MB（含拼音库 8.8MB）；剩余为外部依赖（上架资质、正式签名、平板真机四形态截图、TalkBack 真机走查） |
 | M4 朗读（增量，2026-12-02） | 已完成（模拟器验收） | 系统离线 TTS（聆小珊女声）、顶栏入口 + 迷你播放条、逐节连播与当前节高亮滚动、章末自动续章、暂停/继续（同节重读）、上一节/下一节、长按「从此节朗读」、设置「连续朗读下一章」持久化、朗读期间常亮；回调乱序守卫、会话失效与多阅读页宿主栈；冒烟增至 113 项（debug/release 全过，2 项 SKIP 需真机）；范围与取舍见 [reading-feature-plan.md](./reading-feature-plan.md)，证据见 [acceptance.md](./acceptance.md) #26 |
 
 M4 为 2026-12-02 追加的 v1.1 增量，不在上表 15–18 人日 MVP 合计内。回归命令与证据见 [acceptance.md](./acceptance.md)；数据对比见 [data-source-comparison.md](./data-source-comparison.md)。

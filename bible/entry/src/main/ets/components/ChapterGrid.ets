@@ -42,14 +42,15 @@ export struct ChapterGrid {
               .fontColor(chapter === this.currentChapter ? this.palette().onAccent : this.palette().text)
               .textAlign(TextAlign.Center)
               .width('100%')
-              .height(44)
-              .borderRadius(12)
+              .height(46)
+              .borderRadius(14)
               .backgroundColor(chapter === this.currentChapter ? this.palette().accent : this.palette().surface)
               .border({
                 width: chapter === this.currentChapter ? 0 : 0.5,
-                color: this.palette().divider
+                color: this.palette().cardBorder
               })
               .shadow(this.chipShadow(chapter === this.currentChapter))
+              .clickEffect({ level: ClickEffectLevel.LIGHT, scale: 0.96 })
               .accessibilityText(`第 ${chapter} ${this.unitLabel}`)
               .accessibilityDescription(chapter === this.currentChapter ? '当前章' : '')
               .onClick(() => {
@@ -59,7 +60,7 @@ export struct ChapterGrid {
         }, (chapter: number) => chapter.toString())
       }
       .width('100%')
-      .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 8, bottom: 16 })
+      .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 10, bottom: 20 })
     }
     .width('100%')
     .height('100%')

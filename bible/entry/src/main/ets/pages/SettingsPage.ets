@@ -153,6 +153,19 @@ export struct SettingsPage {
     return Theme.palette(this.theme, this.isDark);
   }
 
+  private themeSwatch(value: string): string {
+    if (value === 'light') {
+      return '#FFFFFF';
+    }
+    if (value === 'sepia') {
+      return '#F5EAD3';
+    }
+    if (value === 'dark') {
+      return '#1B1D21';
+    }
+    return '#9AA3AE';
+  }
+
   build() {
     this.Content();
   }
@@ -168,12 +181,17 @@ export struct SettingsPage {
             Column() {
               Row() {
                 Text('字号')
-                  .fontSize(16)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette().text)
                 Blank()
                 Text(`${Math.round(this.fontSize)}`)
-                  .fontSize(13)
-                  .fontColor(this.palette().tertiaryText)
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette().accent)
+                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                  .borderRadius(8)
+                  .backgroundColor(this.palette().accentSoft)
               }
               .width('100%')
               Slider({ value: this.fontSize, min: 12, max: 32, step: 1, style: SliderStyle.OutSet })
@@ -189,12 +207,17 @@ export struct SettingsPage {
                 .margin({ top: 8, bottom: 12 })
               Row() {
                 Text('行距')
-                  .fontSize(16)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette().text)
                 Blank()
                 Text(this.lineHeight.toFixed(1))
-                  .fontSize(13)
-                  .fontColor(this.palette().tertiaryText)
+                  .fontSize(12)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette().accent)
+                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                  .borderRadius(8)
+                  .backgroundColor(this.palette().accentSoft)
               }
               .width('100%')
               Row({ space: 8 }) {
@@ -202,15 +225,15 @@ export struct SettingsPage {
                   Text(ratio.toFixed(1))
                     .fontSize(15)
                     .fontWeight(FontWeight.Medium)
-                    .fontColor(this.lineHeight === ratio ? this.palette().onAccent : this.palette().text)
+                    .fontColor(this.lineHeight === ratio ? this.palette().onAccent : this.palette().secondaryText)
                     .textAlign(TextAlign.Center)
                     .layoutWeight(1)
-                    .height(42)
+                    .height(44)
                     .borderRadius(12)
-                    .backgroundColor(this.lineHeight === ratio ? this.palette().accent : this.palette().surface)
+                    .backgroundColor(this.lineHeight === ratio ? this.palette().accent : this.palette().field)
                     .border({
                       width: 0.5,
-                      color: this.lineHeight === ratio ? Theme.TRANSPARENT : this.palette().divider
+                      color: this.lineHeight === ratio ? Theme.TRANSPARENT : this.palette().cardBorder
                     })
                     .accessibilityText(`行距 ${ratio.toFixed(1)}`)
                     .onClick(() => {
@@ -226,7 +249,8 @@ export struct SettingsPage {
               Row() {
                 Column({ space: 2 }) {
                   Text('拼音注音')
-                    .fontSize(16)
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette().text)
                   Text('经文逐字显示拼音（仅阅读页）')
                     .fontSize(12)
@@ -248,7 +272,8 @@ export struct SettingsPage {
                 .margin({ top: 12, bottom: 12 })
               Row() {
                 Text('沉浸阅读')
-                  .fontSize(16)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette().text)
                 Blank()
                 Toggle({ type: ToggleType.Switch, isOn: this.immersive })
@@ -263,8 +288,9 @@ export struct SettingsPage {
             }
             .width('100%')
             .padding(Theme.CARD_PADDING)
-            .borderRadius(16)
+            .borderRadius(Theme.RADIUS_CARD)
             .backgroundColor(this.palette().surface)
+            .border({ width: 0.5, color: this.palette().cardBorder })
             .shadow(this.palette().cardShadow)
           }
           .width('100%')
@@ -276,7 +302,8 @@ export struct SettingsPage {
               Row() {
                 Column({ space: 2 }) {
                   Text('连续朗读下一章')
-                    .fontSize(16)
+                    .fontSize(15)
+                    .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette().text)
                   Text('本章读完后自动进入下一章')
                     .fontSize(12)
@@ -298,14 +325,18 @@ export struct SettingsPage {
                 .margin({ top: 12, bottom: 12 })
               Text('音色 聆小珊（女声） · 语速 固定')
                 .fontSize(13)
-                .fontColor(this.palette().tertiaryText)
+                .fontColor(this.palette().secondaryText)
                 .width('100%')
+                .padding({ left: 12, right: 12, top: 9, bottom: 9 })
+                .borderRadius(10)
+                .backgroundColor(this.palette().field)
                 .accessibilityText('音色 聆小珊，女声，语速固定')
             }
             .width('100%')
             .padding(Theme.CARD_PADDING)
-            .borderRadius(16)
+            .borderRadius(Theme.RADIUS_CARD)
             .backgroundColor(this.palette().surface)
+            .border({ width: 0.5, color: this.palette().cardBorder })
             .shadow(this.palette().cardShadow)
           }
           .width('100%')
@@ -316,34 +347,47 @@ export struct SettingsPage {
             Column() {
               Row() {
                 Text('主题')
-                  .fontSize(16)
+                  .fontSize(15)
+                  .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette().text)
                 Blank()
                 Text(this.themeLabel())
-                  .fontSize(13)
-                  .fontColor(this.palette().tertiaryText)
+                  .fontSize(12)
+                  .fontColor(this.palette().secondaryText)
+                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+                  .borderRadius(8)
+                  .backgroundColor(this.palette().field)
               }
               .width('100%')
               Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
                 ForEach(THEME_OPTIONS, (option: ThemeOption) => {
-                  Text(option.label)
-                    .fontSize(15)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.theme === option.value ? this.palette().onAccent : this.palette().text)
-                    .textAlign(TextAlign.Center)
-                    .width('48%')
-                    .height(42)
-                    .borderRadius(12)
-                    .margin({ top: 8 })
-                    .backgroundColor(this.theme === option.value ? this.palette().accent : this.palette().surface)
-                    .border({
-                      width: 0.5,
-                      color: this.theme === option.value ? Theme.TRANSPARENT : this.palette().divider
-                    })
-                    .accessibilityText(`主题 ${option.label}`)
-                    .onClick(() => {
-                      this.selectTheme(option.value);
-                    })
+                  Row({ space: 8 }) {
+                    Circle()
+                      .width(14)
+                      .height(14)
+                      .fill(this.themeSwatch(option.value))
+                      .stroke(this.palette().divider)
+                      .strokeWidth(0.5)
+                    Text(option.label)
+                      .fontSize(14)
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.theme === option.value ? this.palette().accent : this.palette().text)
+                  }
+                  .justifyContent(FlexAlign.Center)
+                  .width('48%')
+                  .height(48)
+                  .borderRadius(14)
+                  .margin({ top: 8 })
+                  .backgroundColor(this.theme === option.value ? this.palette().accentSoft : this.palette().field)
+                  .border({
+                    width: this.theme === option.value ? 1.2 : 0.5,
+                    color: this.theme === option.value ? this.palette().accent : this.palette().cardBorder
+                  })
+                  .accessibilityGroup(true)
+                  .accessibilityText(`主题 ${option.label}`)
+                  .onClick(() => {
+                    this.selectTheme(option.value);
+                  })
                 }, (option: ThemeOption) => option.value)
               }
               .width('100%')
@@ -351,8 +395,9 @@ export struct SettingsPage {
             }
             .width('100%')
             .padding(Theme.CARD_PADDING)
-            .borderRadius(16)
+            .borderRadius(Theme.RADIUS_CARD)
             .backgroundColor(this.palette().surface)
+            .border({ width: 0.5, color: this.palette().cardBorder })
             .shadow(this.palette().cardShadow)
           }
           .width('100%')
@@ -367,15 +412,16 @@ export struct SettingsPage {
                     Text(row.label)
                       .fontSize(13)
                       .fontColor(this.palette().tertiaryText)
-                      .width(64)
+                      .width(68)
                     Text(row.value)
                       .fontSize(14)
                       .fontColor(this.palette().text)
+                      .lineHeight(20)
                       .layoutWeight(1)
                   }
                   .width('100%')
                   .alignItems(VerticalAlign.Top)
-                  .padding({ top: 7, bottom: 7 })
+                  .padding({ top: 8, bottom: 8 })
                   if (index < ABOUT_ROWS.length - 1) {
                     Divider()
                       .color(this.palette().divider)
@@ -386,8 +432,9 @@ export struct SettingsPage {
             }
             .width('100%')
             .padding(Theme.CARD_PADDING)
-            .borderRadius(16)
+            .borderRadius(Theme.RADIUS_CARD)
             .backgroundColor(this.palette().surface)
+            .border({ width: 0.5, color: this.palette().cardBorder })
             .shadow(this.palette().cardShadow)
           }
           .width('100%')
@@ -415,11 +462,19 @@ export struct SettingsPage {
 
   @Builder
   SectionTitle(text: string) {
-    Text(text)
-      .fontSize(13)
-      .fontColor(this.palette().tertiaryText)
-      .letterSpacing(1)
-      .width('100%')
-      .padding({ top: 8, bottom: 8 })
+    Row({ space: 7 }) {
+      Row()
+        .width(3)
+        .height(12)
+        .borderRadius(1.5)
+        .backgroundColor(this.palette().accent)
+      Text(text)
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette().secondaryText)
+        .letterSpacing(1)
+    }
+    .width('100%')
+    .padding({ top: 10, bottom: 8 })
   }
 }

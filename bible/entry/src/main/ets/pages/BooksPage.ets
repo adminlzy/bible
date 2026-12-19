@@ -282,22 +282,37 @@ export struct BooksPage {
   @Builder
   SearchEntry() {
     Column() {
-      Row({ space: 8 }) {
-        SymbolGlyph($r('sys.symbol.magnifyingglass'))
-          .fontSize(17)
-          .fontColor([this.palette().tertiaryText])
+      Row({ space: 10 }) {
+        Row() {
+          SymbolGlyph($r('sys.symbol.magnifyingglass'))
+            .fontSize(17)
+            .fontColor([this.palette().accent])
+        }
+        .width(32)
+        .height(32)
+        .borderRadius(10)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.palette().accentSoft)
+
         Text('搜索经文或书卷')
           .fontSize(14)
           .fontColor(this.palette().tertiaryText)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
       }
       .width('100%')
-      .height(44)
-      .padding({ left: Theme.CARD_PADDING, right: Theme.CARD_PADDING })
-      .borderRadius(14)
+      .height(50)
+      .padding({ left: 10, right: Theme.CARD_PADDING })
+      .borderRadius(16)
       .backgroundColor(this.palette().surface)
+      .border({ width: 0.5, color: this.palette().cardBorder })
       .shadow(this.palette().cardShadow)
+      .stateStyles({
+        pressed: {
+          .backgroundColor(this.palette().pressed)
+        }
+      })
       .accessibilityGroup(true)
       .accessibilityText('搜索经文或书卷')
       .onClick(() => {
@@ -305,7 +320,7 @@ export struct BooksPage {
       })
     }
     .width('100%')
-    .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 10, bottom: 4 })
+    .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 10, bottom: 6 })
   }
 
   @Builder
@@ -319,13 +334,14 @@ export struct BooksPage {
         }
       }
       .width('100%')
-      .padding(3)
-      .borderRadius(20)
+      .padding(4)
+      .borderRadius(22)
       .backgroundColor(this.palette().surface)
+      .border({ width: 0.5, color: this.palette().cardBorder })
       .shadow(this.palette().cardShadow)
     }
     .width('100%')
-    .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 4, bottom: 4 })
+    .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 4, bottom: 6 })
   }
 
   @Builder
@@ -336,8 +352,8 @@ export struct BooksPage {
       .fontColor(this.isTestamentActive(testament) ? this.palette().onAccent : this.palette().secondaryText)
       .textAlign(TextAlign.Center)
       .layoutWeight(1)
-      .height(34)
-      .borderRadius(17)
+      .height(36)
+      .borderRadius(18)
       .backgroundColor(this.isTestamentActive(testament) ? this.palette().accent : Theme.TRANSPARENT)
       .id(testament === 1 ? 'testamentOtBtn' : 'testamentNtBtn')
       .accessibilityText(`定位到${label}`)
@@ -355,8 +371,8 @@ export struct BooksPage {
       .fontColor(this.isPinyinView() ? this.palette().onAccent : this.palette().secondaryText)
       .textAlign(TextAlign.Center)
       .layoutWeight(1)
-      .height(34)
-      .borderRadius(17)
+      .height(36)
+      .borderRadius(18)
       .backgroundColor(this.isPinyinView() ? this.palette().accent : Theme.TRANSPARENT)
       .id('booksPinyinSortBtn')
       .accessibilityText('按拼音首字母排序')
@@ -372,11 +388,12 @@ export struct BooksPage {
       ForEach(this.pinyinLetters(), (letter: string) => {
         Text(letter)
           .fontSize(10)
+          .fontWeight(this.currentLetter() === letter ? FontWeight.Medium : FontWeight.Regular)
           .fontColor(this.currentLetter() === letter ? this.palette().onAccent : this.palette().secondaryText)
           .textAlign(TextAlign.Center)
-          .width(24)
-          .height(20)
-          .borderRadius(6)
+          .width(26)
+          .height(21)
+          .borderRadius(7)
           .backgroundColor(this.currentLetter() === letter ? this.palette().accent : Theme.TRANSPARENT)
           .stateStyles({
             pressed: {
@@ -390,22 +407,23 @@ export struct BooksPage {
           })
       }, (letter: string) => letter)
     }
-    .padding({ left: 1, right: 1, top: 4, bottom: 4 })
-    .borderRadius(11)
+    .padding({ left: 2, right: 2, top: 5, bottom: 5 })
+    .borderRadius(13)
     .backgroundColor(this.palette().surface)
-    .border({ width: 0.5, color: this.palette().divider })
+    .border({ width: 0.5, color: this.palette().cardBorder })
     .shadow(this.palette().cardShadow)
-    .margin({ right: 2 })
+    .margin({ right: 2, bottom: 12 })
   }
 
   @Builder
   GroupHeader(text: string) {
     Text(text)
-      .fontSize(13)
+      .fontSize(12)
+      .fontWeight(FontWeight.Medium)
       .fontColor(this.palette().tertiaryText)
       .letterSpacing(1)
       .width('100%')
-      .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 18, bottom: 6 })
+      .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 18, bottom: 8 })
       .backgroundColor(this.palette().background)
   }
 
@@ -422,7 +440,7 @@ export struct BooksPage {
             }, (book: Book) => book.id.toString())
           }
           .width('100%')
-          .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 4, bottom: 8 })
+          .padding({ left: Theme.PAGE_PADDING, right: Theme.PAGE_PADDING, top: 2, bottom: 8 })
         }
       } else {
         ForEach(books, (book: Book) => {
@@ -442,22 +460,16 @@ export struct BooksPage {
 
   @Builder
   BookTile(book: Book) {
-    Column({ space: 4 }) {
-      Text(book.name)
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette().text)
-        .lineHeight(20)
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
+    Column({ space: 8 }) {
       Row({ space: 6 }) {
         Text(book.shortName)
-          .fontSize(10)
-          .fontColor(this.palette().tertiaryText)
-          .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-          .borderRadius(4)
-          .backgroundColor(Theme.UNSELECTED_BG)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette().accent)
+          .padding({ left: 7, right: 7, top: 4, bottom: 4 })
+          .borderRadius(8)
+          .backgroundColor(this.palette().accentSoft)
+        Blank()
         Text(`${book.chapterCount} 章`)
           .fontSize(11)
           .fontColor(this.palette().tertiaryText)
@@ -465,15 +477,24 @@ export struct BooksPage {
       }
       .width('100%')
       .alignItems(VerticalAlign.Center)
+
+      Text(book.name)
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette().text)
+        .lineHeight(21)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
     }
     .width('100%')
-    .height(88)
-    .padding({ left: 12, right: 12, top: 12, bottom: 10 })
+    .height(100)
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
     .alignItems(HorizontalAlign.Start)
     .justifyContent(FlexAlign.SpaceBetween)
-    .borderRadius(14)
+    .borderRadius(16)
     .backgroundColor(this.palette().surface)
-    .border({ width: 0.5, color: this.palette().divider })
+    .border({ width: 0.5, color: this.palette().cardBorder })
     .stateStyles({
       pressed: {
         .backgroundColor(this.palette().pressed)
@@ -490,20 +511,27 @@ export struct BooksPage {
 
   @Builder
   BookRow(book: Book) {
-    Row({ space: 8 }) {
+    Row({ space: 12 }) {
+      Row() {
+        Text(book.shortName)
+          .fontSize(17)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette().accent)
+          .maxLines(1)
+      }
+      .width(44)
+      .height(44)
+      .borderRadius(13)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(this.palette().accentSoft)
+
       Text(book.name)
         .fontSize(16)
         .fontWeight(FontWeight.Medium)
         .fontColor(this.palette().text)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-      Text(book.shortName)
-        .fontSize(10)
-        .fontColor(this.palette().tertiaryText)
-        .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-        .borderRadius(4)
-        .backgroundColor(Theme.UNSELECTED_BG)
-      Blank()
+        .layoutWeight(1)
       Text(`${book.chapterCount} 章`)
         .fontSize(12)
         .fontColor(this.palette().tertiaryText)

@@ -15,7 +15,7 @@ export interface PlaybackSnapshot {
   state: TtsState;
   bookId: number;
   chapter: number;
-  /** 当前朗读节号（章节内 1..total）。 */
+  /** 当前朗读位置（章节内可读节序 1..total；跳过「并于上节」占位节后连续递增）。 */
   verse: number;
   /** 当前节在 verses 中的下标（0 基）。 */
   index: number;

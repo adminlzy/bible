@@ -1,6 +1,6 @@
 export class Constants {
   static readonly DB_NAME: string = 'bible.db';
-  static readonly DB_SCHEMA_VERSION: string = '2';
+  static readonly DB_SCHEMA_VERSION: string = '3';
   static readonly EXPECTED_BOOK_COUNT: number = 66;
   static readonly EXPECTED_CHAPTER_COUNT: number = 1189;
   static readonly EXPECTED_VERSE_COUNT: number = 31100;

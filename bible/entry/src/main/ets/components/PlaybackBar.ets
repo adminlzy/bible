@@ -51,91 +51,117 @@ export struct PlaybackBar {
   }
 
   build() {
-    Row() {
-      if (this.snapshot.state === TtsState.Error) {
-        Text(this.snapshot.errorText)
-          .fontSize(14)
-          .fontColor(this.palette().secondaryText)
-          .maxLines(2)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-          .padding({ left: 16, right: 8 })
-          .id('playbackError')
-          .accessibilityText(this.snapshot.errorText)
-          .accessibilityLevel('yes')
-      } else {
-        Text(this.statusText())
-          .fontSize(13)
-          .fontColor(this.palette().secondaryText)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-          .padding({ left: 16, right: 8 })
-          .id('playbackStatus')
-          .accessibilityText(this.statusA11y())
-        Row() {
-          SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(20)
-            .fontColor([this.palette().secondaryText])
-        }
-        .width(40)
-        .height(40)
-        .justifyContent(FlexAlign.Center)
-        .id('playPrevVerse')
-        .accessibilityText('上一节')
-        .onClick(() => {
-          this.onPrev();
-        })
-        Row() {
-          SymbolGlyph(this.playingGlyph())
-            .fontSize(26)
-            .fontColor([this.palette().accent])
-        }
-        .width(44)
-        .height(44)
-        .justifyContent(FlexAlign.Center)
-        .id('playbackToggle')
-        .accessibilityText(this.toggleA11y())
-        .onClick(() => {
-          this.onToggle();
-        })
-        Row() {
-          SymbolGlyph($r('sys.symbol.chevron_right'))
-            .fontSize(20)
-            .fontColor([this.palette().secondaryText])
-        }
-        .width(40)
-        .height(40)
-        .justifyContent(FlexAlign.Center)
-        .id('playNextVerse')
-        .accessibilityText('下一节')
-        .onClick(() => {
-          this.onNext();
-        })
-      }
+    Column() {
       Row() {
-        SymbolGlyph($r('sys.symbol.xmark'))
-          .fontSize(18)
-          .fontColor([this.palette().tertiaryText])
+        if (this.snapshot.state === TtsState.Error) {
+          Text(this.snapshot.errorText)
+            .fontSize(14)
+            .fontColor(this.palette().secondaryText)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+            .padding({ left: 6, right: 8 })
+            .id('playbackError')
+            .accessibilityText(this.snapshot.errorText)
+            .accessibilityLevel('yes')
+        } else {
+          Row({ space: 2 }) {
+            Column({ space: 3 }) {
+              Text('朗读中')
+                .fontSize(10)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette().accent)
+                .letterSpacing(0.5)
+              Text(this.statusText())
+                .fontSize(12)
+                .fontColor(this.palette().secondaryText)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+            }
+            .alignItems(HorizontalAlign.Start)
+            .layoutWeight(1)
+            .id('playbackStatus')
+            .accessibilityGroup(true)
+            .accessibilityText(this.statusA11y())
+
+            Row() {
+              SymbolGlyph($r('sys.symbol.chevron_left'))
+                .fontSize(19)
+                .fontColor([this.palette().secondaryText])
+            }
+            .width(36)
+            .height(36)
+            .borderRadius(18)
+            .justifyContent(FlexAlign.Center)
+            .id('playPrevVerse')
+            .accessibilityText('上一节')
+            .onClick(() => {
+              this.onPrev();
+            })
+            Row() {
+              SymbolGlyph(this.playingGlyph())
+                .fontSize(20)
+                .fontColor([this.palette().onAccent])
+            }
+            .width(40)
+            .height(40)
+            .borderRadius(20)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.palette().accent)
+            .id('playbackToggle')
+            .accessibilityText(this.toggleA11y())
+            .onClick(() => {
+              this.onToggle();
+            })
+            Row() {
+              SymbolGlyph($r('sys.symbol.chevron_right'))
+                .fontSize(19)
+                .fontColor([this.palette().secondaryText])
+            }
+            .width(36)
+            .height(36)
+            .borderRadius(18)
+            .justifyContent(FlexAlign.Center)
+            .id('playNextVerse')
+            .accessibilityText('下一节')
+            .onClick(() => {
+              this.onNext();
+            })
+          }
+          .layoutWeight(1)
+          .alignItems(VerticalAlign.Center)
+        }
+        Row() {
+          SymbolGlyph($r('sys.symbol.xmark'))
+            .fontSize(16)
+            .fontColor([this.palette().tertiaryText])
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(18)
+        .margin({ left: 2, right: 2 })
+        .justifyContent(FlexAlign.Center)
+        .id('playbackClose')
+        .accessibilityText('关闭朗读')
+        .onClick(() => {
+          this.onClose();
+        })
       }
-      .width(40)
-      .height(40)
-      .margin({ right: 8 })
-      .justifyContent(FlexAlign.Center)
-      .id('playbackClose')
-      .accessibilityText('关闭朗读')
-      .onClick(() => {
-        this.onClose();
-      })
+      .width('100%')
+      .constraintSize({ maxWidth: 696 })
+      .height(54)
+      .padding({ left: 14, right: 4 })
+      .alignItems(VerticalAlign.Center)
+      .backgroundColor(this.palette().surface)
+      .borderRadius(18)
+      .border({ width: 0.5, color: this.palette().cardBorder })
+      .shadow(this.palette().cardShadow)
+      .id('playbackBar')
+      .accessibilityText('朗读控制条')
     }
     .width('100%')
-    .height(56)
-    .constraintSize({ maxWidth: 720 })
-    .alignSelf(ItemAlign.Center)
-    .backgroundColor(this.palette().surface)
-    .border({ width: { top: 0.5 }, color: this.palette().divider })
-    .id('playbackBar')
-    .accessibilityText('朗读控制条')
+    .alignItems(HorizontalAlign.Center)
+    .padding({ left: 12, right: 12, top: 4, bottom: 8 })
     .transition(TransitionEffect.OPACITY.animation({ duration: 180, curve: Curve.EaseOut }))
   }
 }

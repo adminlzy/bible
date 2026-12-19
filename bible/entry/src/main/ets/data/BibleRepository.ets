@@ -1,7 +1,7 @@
 import { relationalStore } from '@kit.ArkData';
 import { Book } from '../model/Book';
 import { SearchResult } from '../model/SearchResult';
-import { Verse } from '../model/Verse';
+import { MERGED_PLACEHOLDER_TEXT, Verse } from '../model/Verse';
 
 export class BibleRepository {
   private store: relationalStore.RdbStore;
@@ -77,8 +77,8 @@ export class BibleRepository {
     const resultSet = await this.store.querySql(
       'SELECT v.book_id, v.chapter, v.verse, v.text, b.name FROM verses v ' +
       'JOIN books b ON b.id = v.book_id ' +
-      `WHERE v.text LIKE ? ESCAPE '\\' ORDER BY v.book_id, v.chapter, v.verse LIMIT ?`,
-      [pattern, limit]);
+      `WHERE v.text LIKE ? ESCAPE '\\' AND v.text <> ? ORDER BY v.book_id, v.chapter, v.verse LIMIT ?`,
+      [pattern, MERGED_PLACEHOLDER_TEXT, limit]);
     const results: SearchResult[] = [];
     try {
       while (resultSet.goToNextRow()) {

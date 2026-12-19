@@ -14,7 +14,7 @@ import { TtsPlayer } from '../data/TtsPlayer';
 import { Book } from '../model/Book';
 import { ChapterTarget, idleSnapshot, PlaybackHost, PlaybackSnapshot, TtsState } from '../model/PlaybackState';
 import { ChaptersParams } from '../model/RouteParams';
-import { Verse } from '../model/Verse';
+import { resolveVerseNumber, Verse, visibleVerses } from '../model/Verse';
 import { PlaybackBar } from './PlaybackBar';
 import { RubyText } from './RubyText';
 
@@ -24,6 +24,9 @@ const CENTER = 1;
 const PAGE_INDEXES: number[] = [0, 1, 2];
 // FR-7：平板/横屏下正文最大行宽（vp），标题栏与工具栏保持全宽
 const READER_MAX_WIDTH = 720;
+// 翻章方向锁：竖向移动超过该距离即锁定本次手势不翻章；横向需明显大于纵向才允许翻章
+const SWIPE_VERTICAL_LOCK_SLOP = 8;
+const SWIPE_HORIZONTAL_RATIO = 1.5;
 
 interface ChapterRef {
   bookId: number;
@@ -73,6 +76,13 @@ export struct ReaderView {
   @State currentVerse: number = 0;
   @State snapshot: PlaybackSnapshot = idleSnapshot();
   @State speakingVerse: number = 0;
+  @State swipeLocked: boolean = false;
+  /** 底部工具栏当前按压项：显式跟踪，避免 stateStyles pressed 在弹层/跳转后残留。 */
+  @State toolbarPressed: string = '';
+  /** 当前章已向下滚动，显示右下角「置顶」按钮。 */
+  @State showScrollTop: boolean = false;
+  @State scrollTopPressed: boolean = false;
+  private swipeUnlockTimer: number = -1;
   private sideScroller: Scroller = new Scroller();
 
   private touchStartX: number = 0;
@@ -128,11 +138,16 @@ export struct ReaderView {
 
   aboutToDisappear(): void {
     hilog.info(DOMAIN, 'ReaderView', 'unmount %{public}d:%{public}d', this.currentBookId, this.currentChapter);
+    this.toolbarPressed = '';
     if (this.progressTimer !== -1) {
       clearTimeout(this.progressTimer);
       this.progressTimer = -1;
     }
     this.clearJumpAnchor();
+    if (this.swipeUnlockTimer !== -1) {
+      clearTimeout(this.swipeUnlockTimer);
+      this.swipeUnlockTimer = -1;
+    }
     if (this.autoDrivenTimer !== -1) {
       clearTimeout(this.autoDrivenTimer);
       this.autoDrivenTimer = -1;
@@ -235,6 +250,8 @@ export struct ReaderView {
     this.flushProgress();
     this.clearJumpAnchor();
     this.currentVerse = 0;
+    this.showScrollTop = false;
+    this.scrollTopPressed = false;
     this.currentBookId = ref.bookId;
     this.currentChapter = ref.chapter;
     const book = this.books.find((item: Book) => item.id === ref.bookId);
@@ -316,7 +333,7 @@ export struct ReaderView {
     this.scheduleScroll(position, verses);
     if (position === CENTER) {
       // 自动跨章时下一章槽若仍在加载，等这里就绪后续播
-      this.player.onChapterReady(ref.bookId, ref.chapter, verses);
+      this.player.onChapterReady(ref.bookId, ref.chapter, visibleVerses(verses));
     }
   }
 
@@ -368,11 +385,13 @@ export struct ReaderView {
       try {
         this.scrollers[position].scrollToIndex(0);
         if (position === CENTER && this.pendingVerse > 0) {
-          const index = verses.findIndex((item: Verse) => item.verse >= this.pendingVerse);
+          const target = resolveVerseNumber(verses, this.pendingVerse);
+          const visible = visibleVerses(verses);
+          const index = visible.findIndex((item: Verse) => item.verse >= target);
           this.pendingVerse = 0;
           if (index >= 0) {
-            this.jumpVerse = verses[index].verse;
-            this.flashHighlight(verses[index].verse);
+            this.jumpVerse = visible[index].verse;
+            this.flashHighlight(visible[index].verse);
             this.scheduleJumpScroll(position);
             this.armJumpClear();
           }
@@ -396,7 +415,9 @@ export struct ReaderView {
       if (!slot.exists || slot.loading || slot.verses.length === 0) {
         return;
       }
-      const index = slot.verses.findIndex((item: Verse) => item.verse >= this.jumpVerse);
+      const target = resolveVerseNumber(slot.verses, this.jumpVerse);
+      const visible = visibleVerses(slot.verses);
+      const index = visible.findIndex((item: Verse) => item.verse >= target);
       if (index < 0) {
         return;
       }
@@ -432,6 +453,7 @@ export struct ReaderView {
   }
 
   onSwipeChange(index: number): void {
+    this.clearSwipeLock();
     if (index === CENTER) {
       return;
     }
@@ -516,6 +538,16 @@ export struct ReaderView {
     };
     setTimeout(scroll, 80);
     setTimeout(scroll, 260);
+  }
+
+  scrollChapterToTop(): void {
+    this.scrollTopPressed = false;
+    try {
+      this.scrollers[CENTER].scrollToIndex(0, true, ScrollAlign.START);
+    } catch (e) {
+      const err = e as Error;
+      hilog.warn(DOMAIN, 'ReaderView', 'scroll to top skipped: %{public}s', err.message);
+    }
   }
 
   goChapter(delta: number): void {
@@ -680,11 +712,13 @@ export struct ReaderView {
   }
 
   onCenterScroll(slot: PageSlot, firstIndex: number): void {
-    if (slot.verses.length === 0) {
+    const verses = visibleVerses(slot.verses);
+    if (verses.length === 0) {
       return;
     }
-    const index = Math.min(Math.max(firstIndex, 0), slot.verses.length - 1);
-    const position: ReadingPosition = { bookId: slot.bookId, chapter: slot.chapter, verse: slot.verses[index].verse };
+    this.showScrollTop = firstIndex > 0;
+    const index = Math.min(Math.max(firstIndex, 0), verses.length - 1);
+    const position: ReadingPosition = { bookId: slot.bookId, chapter: slot.chapter, verse: verses[index].verse };
     if (slot.bookId === this.currentBookId && slot.chapter === this.currentChapter &&
       position.verse !== this.currentVerse) {
       this.currentVerse = position.verse;
@@ -745,15 +779,70 @@ export struct ReaderView {
       this.touchStartX = touch.x;
       this.touchStartY = touch.y;
       this.touchStartAt = Date.now();
-    } else if (event.type === TouchType.Up) {
-      const touch = event.changedTouches[0];
+      this.clearSwipeLock();
+    } else if (event.type === TouchType.Move) {
+      if (event.touches.length === 0) {
+        return;
+      }
+      const touch = event.touches[0];
       const dx = Math.abs(touch.x - this.touchStartX);
       const dy = Math.abs(touch.y - this.touchStartY);
-      const elapsed = Date.now() - this.touchStartAt;
-      if (dx < 12 && dy < 12 && elapsed < 320) {
-        this.toggleChrome();
+      // 竖向先动且位移超过阈值：锁定本次手势，禁止 Swiper 翻章直到抬手
+      if (!this.swipeLocked && dy >= SWIPE_VERTICAL_LOCK_SLOP && dy > dx) {
+        this.swipeLocked = true;
       }
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      if (event.type === TouchType.Up && event.changedTouches.length > 0 && !this.swipeLocked) {
+        const touch = event.changedTouches[0];
+        const dx = Math.abs(touch.x - this.touchStartX);
+        const dy = Math.abs(touch.y - this.touchStartY);
+        const elapsed = Date.now() - this.touchStartAt;
+        if (dx < 12 && dy < 12 && elapsed < 320) {
+          this.toggleChrome();
+        }
+      }
+      this.releaseSwipeLock();
     }
+  }
+
+  /** Swiper 内置横滑手势判定：竖向/斜向位移不占优时拒绝翻章。 */
+  shouldAllowSwipe(event: BaseGestureEvent): GestureJudgeResult {
+    if (this.swipeLocked) {
+      return GestureJudgeResult.REJECT;
+    }
+    if (event.fingerList.length === 0) {
+      return GestureJudgeResult.CONTINUE;
+    }
+    const finger = event.fingerList[0];
+    const dx = Math.abs(finger.localX - this.touchStartX);
+    const dy = Math.abs(finger.localY - this.touchStartY);
+    if (dx < dy * SWIPE_HORIZONTAL_RATIO) {
+      return GestureJudgeResult.REJECT;
+    }
+    return GestureJudgeResult.CONTINUE;
+  }
+
+  private clearSwipeLock(): void {
+    if (this.swipeUnlockTimer !== -1) {
+      clearTimeout(this.swipeUnlockTimer);
+      this.swipeUnlockTimer = -1;
+    }
+    this.swipeLocked = false;
+  }
+
+  private releaseSwipeLock(): void {
+    if (this.swipeUnlockTimer !== -1) {
+      clearTimeout(this.swipeUnlockTimer);
+      this.swipeUnlockTimer = -1;
+    }
+    if (!this.swipeLocked) {
+      return;
+    }
+    // 延迟到本次触摸结束后再恢复，避免抬手瞬间被 Swiper 误判为横滑
+    this.swipeUnlockTimer = setTimeout(() => {
+      this.swipeUnlockTimer = -1;
+      this.swipeLocked = false;
+    }, 50);
   }
 
   toggleChrome(): void {
@@ -772,7 +861,7 @@ export struct ReaderView {
     if (!slot.exists || slot.loading || slot.errorMsg !== '') {
       return [];
     }
-    return slot.verses;
+    return visibleVerses(slot.verses);
   }
 
   nextChapterTarget(): ChapterTarget | undefined {
@@ -986,7 +1075,42 @@ export struct ReaderView {
         } else if (this.status === LoadStatus.Error) {
           this.ErrorView()
         } else {
-          this.ChapterSwiper()
+          Stack({ alignContent: Alignment.BottomEnd }) {
+            this.ChapterSwiper()
+            if (this.chromeVisible && this.showScrollTop) {
+              Row({ space: 4 }) {
+                SymbolGlyph($r('sys.symbol.chevron_up'))
+                  .fontSize(14)
+                  .fontColor([this.palette().accent])
+                Text('置顶')
+                  .fontSize(13)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette().accent)
+              }
+              .height(40)
+              .padding({ left: 12, right: 14 })
+              .borderRadius(20)
+              .backgroundColor(this.scrollTopPressed ? this.palette().pressed : this.palette().surface)
+              .border({ width: 0.5, color: this.palette().cardBorder })
+              .shadow(this.palette().cardShadow)
+              .margin({ right: 12, bottom: 12 })
+              .id('scrollTopBtn')
+              .accessibilityGroup(true)
+              .accessibilityText('回到本章顶部')
+              .onTouch((event: TouchEvent) => {
+                if (event.type === TouchType.Down) {
+                  this.scrollTopPressed = true;
+                } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+                  this.scrollTopPressed = false;
+                }
+              })
+              .onClick(() => {
+                this.scrollChapterToTop();
+              })
+            }
+          }
+          .width('100%')
+          .layoutWeight(1)
           if (this.chromeVisible && this.snapshot.visible) {
             PlaybackBar({
               snapshot: this.snapshot,
@@ -1036,8 +1160,8 @@ export struct ReaderView {
     Column() {
       Row() {
         Text('目录')
-          .fontSize(16)
-          .fontWeight(FontWeight.Medium)
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
           .fontColor(this.palette().text)
         Blank()
         Text('收起')
@@ -1050,10 +1174,10 @@ export struct ReaderView {
           })
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 16, bottom: 4 })
+      .padding({ left: 16, right: 16, top: 18, bottom: 6 })
 
       Row() {
-        Column({ space: 2 }) {
+        Column({ space: 3 }) {
           Text(this.bookName === '' ? '和合本' : this.bookName)
             .fontSize(17)
             .fontWeight(FontWeight.Bold)
@@ -1071,7 +1195,7 @@ export struct ReaderView {
           .fontColor([this.palette().tertiaryText])
       }
       .width('100%')
-      .padding({ left: 16, right: 16, top: 8, bottom: 10 })
+      .padding({ left: 16, right: 16, top: 10, bottom: 12 })
       .id('sideBookRow')
       .accessibilityText('切换书卷')
       .onClick(() => {
@@ -1094,18 +1218,23 @@ export struct ReaderView {
               if (chapter === this.currentChapter) {
                 Text('在读')
                   .fontSize(10)
-                  .fontColor(this.palette().onAccent)
-                  .backgroundColor(this.palette().accent)
-                  .borderRadius(4)
-                  .padding({ left: 5, right: 5, top: 1, bottom: 1 })
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette().accent)
+                  .backgroundColor(this.palette().accentSoft)
+                  .borderRadius(6)
+                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
               }
             }
             .width('100%')
-            .height(42)
-            .padding({ left: 8, right: 8 })
-            .margin({ left: 8, right: 8 })
-            .borderRadius(10)
-            .backgroundColor(chapter === this.currentChapter ? Theme.UNSELECTED_BG : Theme.TRANSPARENT)
+            .height(44)
+            .padding({ left: 10, right: 10 })
+            .borderRadius(12)
+            .backgroundColor(chapter === this.currentChapter ? this.palette().accentSoft : Theme.TRANSPARENT)
+            .stateStyles({
+              pressed: {
+                .backgroundColor(this.palette().pressed)
+              }
+            })
           }
           .accessibilityText(`第 ${chapter} 章`)
           .onClick(() => {
@@ -1115,6 +1244,7 @@ export struct ReaderView {
       }
       .layoutWeight(1)
       .width('100%')
+      .padding({ left: 8, right: 8, bottom: 8 })
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Fade)
     }
@@ -1152,7 +1282,7 @@ export struct ReaderView {
           .width('100%')
           .height(46)
           .padding({ left: Theme.CARD_PADDING, right: Theme.CARD_PADDING })
-          .backgroundColor(book.id === this.currentBookId ? Theme.UNSELECTED_BG : Theme.TRANSPARENT)
+          .backgroundColor(book.id === this.currentBookId ? this.palette().accentSoft : Theme.TRANSPARENT)
         }
         .accessibilityText(`${book.name}，${book.chapterCount} 章`)
         .onClick(() => {
@@ -1180,6 +1310,7 @@ export struct ReaderView {
           .height(40)
           .borderRadius(20)
           .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.palette().field)
           .id('backBtn')
           .accessibilityText('返回')
           .onClick(() => {
@@ -1237,6 +1368,7 @@ export struct ReaderView {
         .height(40)
         .borderRadius(20)
         .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.palette().field)
         .id('listenBtn')
         .accessibilityText('朗读本章')
         .onClick(() => {
@@ -1250,7 +1382,9 @@ export struct ReaderView {
         .width(40)
         .height(40)
         .borderRadius(20)
+        .margin({ left: 6 })
         .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.palette().field)
         .id('searchBtn')
         .accessibilityText('搜索经文')
         .onClick(() => {
@@ -1279,8 +1413,12 @@ export struct ReaderView {
     .loop(false)
     .indicator(false)
     .cachedCount(PAGE_COUNT)
+    .disableSwipe(this.swipeLocked)
     .width('100%')
-    .layoutWeight(1)
+    .height('100%')
+    .onGestureJudgeBegin((gestureInfo: GestureInfo, event: BaseGestureEvent) => {
+      return this.shouldAllowSwipe(event);
+    })
     .onChange((index: number) => {
       this.onSwipeChange(index);
     })
@@ -1367,7 +1505,7 @@ export struct ReaderView {
     } else {
       Column() {
         List({ scroller: this.scrollers[position] }) {
-          ForEach(slot.verses, (item: Verse) => {
+          ForEach(visibleVerses(slot.verses), (item: Verse) => {
             ListItem() {
               if (this.pinyinOn && position === CENTER && item.pinyin !== undefined) {
                 Column({ space: 2 }) {
@@ -1398,8 +1536,8 @@ export struct ReaderView {
                 .bindContextMenu(this.VerseMenu(slot, item), ResponseType.LongPress)
               }
             }
-            .padding({ left: 22, right: 22, top: 5, bottom: 5 })
-            .borderRadius(8)
+            .padding({ left: 20, right: 22, top: 6, bottom: 6 })
+            .borderRadius(10)
             .align(Alignment.TopStart)
             .accessibilityGroup(true)
             .accessibilityText(`第${item.verse}节 ${item.text}`)
@@ -1422,6 +1560,20 @@ export struct ReaderView {
     }
   }
 
+  private onToolbarTouch(key: string, event: TouchEvent): void {
+    if (event.type === TouchType.Down) {
+      this.toolbarPressed = key;
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      if (this.toolbarPressed === key) {
+        this.toolbarPressed = '';
+      }
+    }
+  }
+
+  private toolbarBg(key: string): string {
+    return this.toolbarPressed === key ? this.palette().field : Theme.TRANSPARENT;
+  }
+
   @Builder
   Toolbar() {
     Column() {
@@ -1438,34 +1590,46 @@ export struct ReaderView {
       Row() {
         Column({ space: 3 }) {
           SymbolGlyph($r('sys.symbol.chevron_left'))
-            .fontSize(23)
+            .fontSize(22)
             .fontColor([this.palette().secondaryText])
           Text('上一章')
             .fontSize(10)
             .fontColor(this.palette().tertiaryText)
         }
         .layoutWeight(1)
-        .height(60)
+        .height(56)
+        .borderRadius(12)
         .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.toolbarBg('prev'))
+        .onTouch((event: TouchEvent) => {
+          this.onToolbarTouch('prev', event);
+        })
         .id('prevChapter')
         .accessibilityText('上一章')
         .onClick(() => {
+          this.toolbarPressed = '';
           this.goChapter(-1);
         })
         Column({ space: 3 }) {
           SymbolGlyph($r('sys.symbol.list_bullet'))
-            .fontSize(23)
+            .fontSize(22)
             .fontColor([this.palette().secondaryText])
           Text('目录')
             .fontSize(10)
             .fontColor(this.palette().tertiaryText)
         }
         .layoutWeight(1)
-        .height(60)
+        .height(56)
+        .borderRadius(12)
         .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.toolbarBg('catalog'))
+        .onTouch((event: TouchEvent) => {
+          this.onToolbarTouch('catalog', event);
+        })
         .id('catalogBtn')
         .accessibilityText('打开圣经目录')
         .onClick(() => {
+          this.toolbarPressed = '';
           if (this.wideMode) {
             animateTo({ duration: 180, curve: Curve.EaseOut }, () => {
               this.sidebarOpen = !this.sidebarOpen;
@@ -1477,54 +1641,73 @@ export struct ReaderView {
         })
         Column({ space: 3 }) {
           SymbolGlyph($r('sys.symbol.bookmark'))
-            .fontSize(23)
+            .fontSize(22)
             .fontColor([this.palette().secondaryText])
           Text('书签')
             .fontSize(10)
             .fontColor(this.palette().tertiaryText)
         }
         .layoutWeight(1)
-        .height(60)
+        .height(56)
+        .borderRadius(12)
         .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.toolbarBg('bookmarks'))
+        .onTouch((event: TouchEvent) => {
+          this.onToolbarTouch('bookmarks', event);
+        })
         .id('bookmarksBtn')
         .accessibilityText('查看书签')
         .onClick(() => {
+          this.toolbarPressed = '';
           this.pathStack.pushPathByName(Constants.ROUTE_BOOKMARKS, null);
         })
         Column({ space: 3 }) {
           SymbolGlyph($r('sys.symbol.textformat'))
-            .fontSize(23)
+            .fontSize(22)
             .fontColor([this.palette().secondaryText])
           Text('设置')
             .fontSize(10)
             .fontColor(this.palette().tertiaryText)
         }
         .layoutWeight(1)
-        .height(60)
+        .height(56)
+        .borderRadius(12)
         .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.toolbarBg('settings'))
+        .onTouch((event: TouchEvent) => {
+          this.onToolbarTouch('settings', event);
+        })
         .id('settingsBtn')
         .accessibilityText('阅读设置')
         .onClick(() => {
+          this.toolbarPressed = '';
           this.openReadingSheet();
         })
         Column({ space: 3 }) {
           SymbolGlyph($r('sys.symbol.chevron_right'))
-            .fontSize(23)
+            .fontSize(22)
             .fontColor([this.palette().secondaryText])
           Text('下一章')
             .fontSize(10)
             .fontColor(this.palette().tertiaryText)
         }
         .layoutWeight(1)
-        .height(60)
+        .height(56)
+        .borderRadius(12)
         .justifyContent(FlexAlign.Center)
+        .backgroundColor(this.toolbarBg('next'))
+        .onTouch((event: TouchEvent) => {
+          this.onToolbarTouch('next', event);
+        })
         .id('nextChapter')
         .accessibilityText('下一章')
         .onClick(() => {
+          this.toolbarPressed = '';
           this.goChapter(1);
         })
       }
       .width('100%')
+      .padding({ left: 8, right: 8, top: 2, bottom: 2 })
       .constraintSize({ maxWidth: 720 })
       .alignSelf(ItemAlign.Center)
     }
@@ -1534,7 +1717,7 @@ export struct ReaderView {
 
   @Builder
   ReadingSheet() {
-    Column({ space: 16 }) {
+    Column({ space: 14 }) {
       Row() {
         Text('阅读设置')
           .fontSize(18)
@@ -1553,7 +1736,7 @@ export struct ReaderView {
 
       Row({ space: 12 }) {
         Text('字号')
-          .fontSize(14)
+          .fontSize(13)
           .fontColor(this.palette().secondaryText)
           .width(44)
         Text('A−')
@@ -1581,7 +1764,7 @@ export struct ReaderView {
 
       Row({ space: 12 }) {
         Text('行距')
-          .fontSize(14)
+          .fontSize(13)
           .fontColor(this.palette().secondaryText)
           .width(44)
         Row({ space: 8 }) {
@@ -1590,10 +1773,10 @@ export struct ReaderView {
               .fontSize(14)
               .textAlign(TextAlign.Center)
               .width(56)
-              .height(32)
-              .borderRadius(8)
+              .height(34)
+              .borderRadius(10)
               .fontColor(this.lineHeightRatio === ratio ? this.palette().onAccent : this.palette().text)
-              .backgroundColor(this.lineHeightRatio === ratio ? this.palette().accent : Theme.UNSELECTED_BG)
+              .backgroundColor(this.lineHeightRatio === ratio ? this.palette().accent : this.palette().field)
               .accessibilityText(`行距 ${ratio.toFixed(1)}`)
               .onClick(() => {
                 this.selectSheetLineHeight(ratio);
@@ -1605,16 +1788,16 @@ export struct ReaderView {
 
       Row({ space: 12 }) {
         Text('主题')
-          .fontSize(14)
+          .fontSize(13)
           .fontColor(this.palette().secondaryText)
           .width(44)
         Row({ space: 18 }) {
           Column({ space: 4 }) {
             Circle()
-              .width(30)
-              .height(30)
+              .width(32)
+              .height(32)
               .fill('#FFFFFF')
-              .stroke(this.theme === 'light' ? this.palette().accent : this.palette().divider)
+              .stroke(this.theme === 'light' ? this.palette().accent : this.palette().cardBorder)
               .strokeWidth(this.theme === 'light' ? 2 : 1)
             Text('白').fontSize(11).fontColor(this.palette().tertiaryText)
           }
@@ -1624,10 +1807,10 @@ export struct ReaderView {
           })
           Column({ space: 4 }) {
             Circle()
-              .width(30)
-              .height(30)
+              .width(32)
+              .height(32)
               .fill('#F5EAD3')
-              .stroke(this.theme === 'sepia' ? this.palette().accent : this.palette().divider)
+              .stroke(this.theme === 'sepia' ? this.palette().accent : this.palette().cardBorder)
               .strokeWidth(this.theme === 'sepia' ? 2 : 1)
             Text('米黄').fontSize(11).fontColor(this.palette().tertiaryText)
           }
@@ -1637,10 +1820,10 @@ export struct ReaderView {
           })
           Column({ space: 4 }) {
             Circle()
-              .width(30)
-              .height(30)
+              .width(32)
+              .height(32)
               .fill('#121212')
-              .stroke(this.theme === 'dark' ? this.palette().accent : this.palette().divider)
+              .stroke(this.theme === 'dark' ? this.palette().accent : this.palette().cardBorder)
               .strokeWidth(this.theme === 'dark' ? 2 : 1)
             Text('深色').fontSize(11).fontColor(this.palette().tertiaryText)
           }
@@ -1650,10 +1833,10 @@ export struct ReaderView {
           })
           Column({ space: 4 }) {
             Circle()
-              .width(30)
-              .height(30)
+              .width(32)
+              .height(32)
               .fill('#8A8A8A')
-              .stroke(this.theme === 'system' ? this.palette().accent : this.palette().divider)
+              .stroke(this.theme === 'system' ? this.palette().accent : this.palette().cardBorder)
               .strokeWidth(this.theme === 'system' ? 2 : 1)
             Text('跟随系统').fontSize(11).fontColor(this.palette().tertiaryText)
           }
@@ -1700,7 +1883,7 @@ export struct ReaderView {
       })
     }
     .width('100%')
-    .padding({ left: Theme.CARD_PADDING, right: Theme.CARD_PADDING, top: 8, bottom: 12 })
+    .padding({ left: Theme.CARD_PADDING, right: Theme.CARD_PADDING, top: 10, bottom: 16 })
     .alignItems(HorizontalAlign.Start)
   }
 
